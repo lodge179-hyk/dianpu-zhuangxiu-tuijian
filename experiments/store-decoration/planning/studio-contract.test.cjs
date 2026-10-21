@@ -392,6 +392,32 @@ test('crop clears interrupted high-resolution outer frames without cutting every
  }finally{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+test('vision recovery groups actual photo and caption regions, preserves pixels, caches and rejects incomplete assignments',async()=>{
+ const {inspectSheet,validateAssignment,recoverByMeaning}=require('./sheet-recovery.cjs'),{plan}=finished();
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'meaning',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const svg='<svg width="640" height="1120" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="1120" fill="white"/><rect x="10" y="10" width="620" height="1100" fill="#ff00ff"/><rect x="20" y="20" width="600" height="600" fill="#225577"/><rect x="20" y="630" width="600" height="140" fill="white"/><rect x="100" y="680" width="350" height="20" fill="#cc3311"/><rect x="20" y="780" width="600" height="320" fill="#446655"/></svg>';
+ const bytes=await sharp(Buffer.from(svg)).png().toBuffer(),sheet=await inspectSheet(bytes);
+ assert.equal(sheet.regions.length,3);
+ const value={complete:true,assets:[{assetId:ids[0],regionIds:[1,2]},{assetId:ids[1],regionIds:[3]}]};
+ assert.equal(validateAssignment(value,sheet.regions,ids)[0].parts.length,2);
+ assert.throws(()=>validateAssignment({...value,assets:[{assetId:ids[0],regionIds:[1]},{assetId:ids[1],regionIds:[3]}]},sheet.regions,ids),/遗漏/);
+ assert.throws(()=>validateAssignment({...value,assets:[{assetId:ids[0],regionIds:[1,2]},{assetId:ids[1],regionIds:[2,3]}]},sheet.regions,ids),/重复/);
+ assert.throws(()=>validateAssignment({complete:false},sheet.regions,ids),/未能确认/);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-meaning-')),prior=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-test-placeholder';let calls=0;
+ const fetcher=async(url,options)=>{calls++;assert.match(url,/multimodal-generation\/generation$/);const request=JSON.parse(options.body);assert.match(request.model,/^qwen/);assert.equal(request.input.messages[1].content.filter(c=>c.image).length,1);return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:'stop'}]}})};};
+ try{
+  const report=await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(report.newGenerationCalls,0);assert.equal(report.method,'vision-region-assignment');assert.equal(calls,1);
+  const first=fs.readFileSync(path.join(dir,'assets',ids[0]+'.png'));const data=await sharp(first).removeAlpha().raw().toBuffer();let caption=0,divider=0;
+  for(let i=0;i<data.length;i+=3){if(data[i]===204&&data[i+1]===51&&data[i+2]===17)caption++;if(data[i]===255&&data[i+1]===0&&data[i+2]===255)divider++;}
+  assert.equal(caption,350*20,'All caption pixels survive the merge');assert.equal(divider,0);
+  await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(calls,1,'Same saved image and plan reuse the assignment');
+  assert.deepEqual(fs.readFileSync(path.join(dir,'assets',ids[0]+'.png')),first);
+  const changed=await sharp(bytes).composite([{input:Buffer.from('<svg width="1" height="1" xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" fill="black"/></svg>'),left:0,top:0}]).png().toBuffer();
+  await recoverByMeaning(changed,plan,batch,dir,{fetcher});assert.equal(calls,2,'Changed source invalidates the cached interpretation');
+ }finally{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('v2 prompt exposes the full catalog, banner roles, height and model-rendered typography',()=>{
  const {profile}=editorialFixture();const prompt=require('./studio-contract.cjs').studioPrompt(profile);for(const type of Object.keys(require('./catalog.cjs').entries).filter(t=>t!=='signboard.fullscreen'))assert.ok(prompt.includes(type));assert.match(prompt,/未勾选仍可使用/);assert.match(prompt,/4800px/);assert.match(prompt,/程序不再后贴白板/);assert.match(prompt,/text.single\/text.multiline是平台公告/);assert.match(prompt,/evidenceIds只能引用输入evidence中的product-/);assert.match(prompt,/navigation.five必须有5个visual/);
 });
@@ -619,6 +645,58 @@ test('layout repair rejects no-op, duplicated, out-of-scope, over-budget and sti
  assert.throws(()=>compileCreative(short,recognition,profile),/少于4800/);
  const unknown=structuredClone(patch);unknown.insertions[0].modules[0].visuals[0].visualPlan.designIds=['design-99'];
  assert.throws(()=>compileCreative(applyLayoutRepair(draft.creative,context,unknown),recognition,profile),/未定义款式/);
+});
+for(const [version,outcome] of [[2,'success'],[3,'success'],[3,'short'],[3,'mixed']])test(`fresh v${version} revision completes height once before publication (${outcome})`,async()=>{
+ const {planCampaign}=require('./campaign-workflow.cjs');
+ const {profile,value}=shortEditorialFixture();profile.studio.version=version;
+ const latest=structuredClone(value);latest.concept='修订后的主题必须保留';
+ if(outcome==='mixed'){
+  profile.studio.options.modules.push('navigation');
+  latest.content.modules[2]=structuredClone(latest.content.modules[4]);
+ }
+ const revision=compileCreative(latest,recognition,profile,{draft:true});
+ const context=require('./studio-layout-repair.cjs').layoutRepairContext(revision,profile);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-auto-layout-')),previous=process.env.DASHSCOPE_API_KEY;let calls=0;
+ process.env.DASHSCOPE_API_KEY='offline-placeholder';
+ try{
+  const inputs=[];for(let i=1;i<=4;i++){const file=`input-${i}.jpg`;await sharp({create:{width:100,height:100,channels:3,background:'#eee'}}).jpeg().toFile(path.join(dir,file));inputs.push({file});}
+  const run={folder:dir,state:{inputs,recognition:{...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'完整包型'}],freedom:'背景构图',avoid:'不换商品'}},planningRequestAttempts:1,imageGenerationCallsByThisTool:0}};
+  const save=(folder,state)=>fs.writeFileSync(path.join(folder,'state.json'),JSON.stringify(state));
+  const options={reuse:false,setStage:()=>{},fetcher:async(_url,init)=>{
+   calls++;assert.ok(calls<=4,'no automatic retry loop');
+   const input=JSON.parse(JSON.parse(init.body).input.messages[1].content[0].text);
+   let response=calls===1?value:latest;
+   if(calls>2){
+    assert.ok(context);assert.equal(input.draft,undefined);assert.equal(input.concept,latest.concept);
+    assert.equal(input.layout.minimumAddedHeight,context.minimumAddedHeight);
+    assert.equal(run.state.plan,undefined);assert.ok(!fs.existsSync(path.join(dir,'creative-final.json')));
+    const patch=layoutInsertions(value,context,{short:outcome==='short'&&calls===3});
+    response=input.currentAdditions?{edits:[{insertionIndex:0,moduleIndex:0,modules:patch.insertions[0].modules}]}:patch;
+   }
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(response)}]},finish_reason:'stop'}]}}),{status:200});
+  }};
+  if(outcome!=='success'){
+   await assert.rejects(()=>planCampaign(run,profile,save,options),outcome==='short'?/少于4800/:/缺少用户/);
+   assert.equal(calls,outcome==='short'?3:2);assert.equal(run.state.plan,undefined);
+   assert.ok(!fs.existsSync(path.join(dir,'creative-final.json')));
+   if(outcome==='mixed'){assert.ok(!fs.existsSync(path.join(dir,'layout-repair-call.json')));return;}
+   await planCampaign(run,profile,save,{...options,reuse:true});
+  }else await planCampaign(run,profile,save,options);
+  assert.equal(calls,outcome==='short'?4:3);assert.equal(run.state.planningRequestAttempts,calls+1);
+  assert.equal(run.state.imageGenerationCallsByThisTool,0);
+  assert.ok(require('./studio-layout.cjs').measureStudioModules(run.state.plan.modules).height>=4800);
+  const final=JSON.parse(fs.readFileSync(path.join(dir,'creative-final.json')));
+  const added=final.content.modules.length-revision.creative.content.modules.length;
+  assert.equal(final.concept,latest.concept);assert.ok(added>0);
+  assert.deepEqual(final.content.modules.slice(0,8),revision.creative.content.modules.slice(0,8));
+  assert.deepEqual(final.content.modules.slice(8+added),revision.creative.content.modules.slice(8));
+  assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(latest));
+  const before=calls;await planCampaign(run,profile,save,{...options,reuse:true});assert.equal(calls,before);
+  assert.ok(!fs.existsSync(path.join(dir,'design-attempt-2-call.json')));
+ }finally{
+  if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;
+  const relative=path.relative(os.tmpdir(),dir);assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative));fs.rmSync(dir,{recursive:true,force:true});
+ }
 });
 for(const failFirst of [false,true])test(`layout continuation uses one focused request, retains valid caches and never falls back to whole-page retry (${failFirst?'failed patch':'success'})`,async()=>{
  const {planCampaign}=require('./campaign-workflow.cjs'),{createHash}=require('crypto');

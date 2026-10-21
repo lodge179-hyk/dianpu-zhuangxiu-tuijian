@@ -11,7 +11,7 @@ if(m.type==='signboard.default'){
  for(const n of s.nodes.filter(n=>n.style['background-image']&&n.style['background-image'].startsWith('linear-gradient')))html+=c.panel(n,id+'.'+n.name,`background-image:${n.style['background-image']};`);
 }
 html+=c.image(c.node('SignboardInfo_icon.1'),id+'.SignboardInfo_icon.1',shop.avatar);
-if(shop.vip)html+=c.image(c.node('SignboardInfo_iconSVip.1'),id+'.SignboardInfo_iconSVip.1',icons.vip);
+if(shop.vip){const vip=c.node('SignboardInfo_iconSVip.1');html+=c.image({...vip,rect:[483-16-vip.rect[2],vip.rect[1],vip.rect[2],vip.rect[3]]},id+'.SignboardInfo_iconSVip.1',icons.vip);}
 const values={'SignboardInfo_name.1':shop.name,'SignboardInfo_item.1':'上新','span.1':shop.newCount,'SignboardInfo_item.2':'总数','span.2':shop.totalCount};
-for(const[n,v]of Object.entries(values)){const style=c.node(n);html+=c.text(style,id+'.'+n,v,{glyph:style.tag==='SPAN'});}
+for(const[n,v]of Object.entries(values)){let style=c.node(n);const name=n==='SignboardInfo_name.1';if(name)style={...style,rect:[style.rect[0],style.rect[1],483-style.rect[0]-16-(shop.vip?37:0),style.rect[3]]};html+=c.text(style,id+'.'+n,v,{glyph:style.tag==='SPAN',extra:name?'text-overflow:ellipsis;':''});}
 return{html,height:s.height};};

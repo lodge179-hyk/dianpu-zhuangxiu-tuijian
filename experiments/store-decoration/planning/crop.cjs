@@ -36,7 +36,7 @@ function boundarySeparators(isSeparatorColor, box, imageWidth, imageHeight) {
   // A similarly colored gemstone inside the panel is not separator residue.
   return (x, y) => x >= left && x < right && y >= top && y < bottom && mask[(y - top) * width + x - left] === 1;
 }
-function framedPanels(isSeparator, width, height, plannedRows) {
+function framedRegions(isSeparator, width, height, minSide = 100) {
   // Separate outlined panels can sit on a non-magenta page with outer margins
   // and gaps between frames. Those exterior pixels are not content rows.
   // Find enclosed interiors from the actual borders, never from guessed ratios.
@@ -61,11 +61,15 @@ function framedPanels(isSeparator, width, height, plannedRows) {
       if (y < height - 1) visit(index + width);
     }
     const boxWidth = right - left + 1, boxHeight = bottom - top + 1;
-    if (exterior || Math.min(boxWidth, boxHeight) < 100) continue;
+    if (exterior || Math.min(boxWidth, boxHeight) < minSide) continue;
     if (tail / (boxWidth * boxHeight) < .97) return null;
     boxes.push({ left, top, width: boxWidth, height: boxHeight });
   }
-  if (boxes.length !== plannedRows.flat().length) return null;
+  return boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+}
+function framedPanels(isSeparator, width, height, plannedRows) {
+  const boxes = framedRegions(isSeparator, width, height);
+  if (!boxes || boxes.length !== plannedRows.flat().length) return null;
   const groups = [];
   for (const box of boxes.sort((a, b) => a.top - b.top || a.left - b.left)) {
     const row = groups.find(group => {
@@ -277,4 +281,4 @@ async function cropBatch(bytes, input, batchId, folder, compiledBatch) {
   fs.writeFileSync(path.join(folder, `${batchId}-crop-report.json`), JSON.stringify(report, null, 2));
   return report;
 }
-module.exports = { cropBatch };
+module.exports = { cropBatch, framedRegions, boundarySeparators };

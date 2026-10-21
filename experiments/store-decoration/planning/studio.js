@@ -13,9 +13,10 @@ function updateSummary(){
  const mode=config.studio.modes.find(m=>m.id===$('generation-mode').value),o=options();
  const style=o.styleId==='auto'?'AI 推荐':mode.styles.find(s=>s.id===o.styleId)?.name||'AI 推荐';
  $('creation-summary').textContent=`${mode.name} · ${style} · ${o.preserveProducts?'保留原商品':'创意示意'}`;
- $('style-description').textContent=o.styleId==='auto'?'根据商品选择构图、配色和浏览方式。':mode.styles.find(s=>s.id===o.styleId)?.description||'';
- $('module-summary').textContent=`${o.modules.length} 项必含，其余由 AI 搭配`;
- $('fidelity-description').textContent=o.preserveProducts?'原图用于生成，保留款式与结构；重绘细节需核对。':'保持经营方向，允许设计同类新款。';
+ $('module-summary').textContent=`${o.modules.length} 项`;
+ $('module-selection').textContent=config.studio.families.filter(f=>o.modules.includes(f.id)).map(f=>f.name).join(' · ')||'AI 自主搭配';
+ $('category-value').textContent=mode.name;
+ for(const n of $('category-options').children)n.setAttribute('aria-selected',String(n.dataset.value===mode.id));
  $('clear-images').disabled=busy||exporting||(!selectedImages.length&&!uploadPending);
  $('plan').disabled=busy||exporting||uploadPending>0||!config.configured;
 }
@@ -24,7 +25,7 @@ function renderStyles(selected='auto'){
  const styles=[{id:'auto',name:'AI 推荐',colors:['#E8EDDC','#D4DFC6','#B0C3A1'],description:'结合商品，自动确定设计方向'},...mode.styles];
  if(!styles.some(s=>s.id===selected))selected='auto';
  $('style-options').replaceChildren();
- for(const style of styles){const label=el('label',undefined,'style-option'),radio=el('input'),swatch=el('span',undefined,'style-swatch');radio.type='radio';radio.name='style';radio.value=style.id;radio.checked=style.id===selected;radio.onchange=updateSummary;for(const color of style.colors){const part=el('i');part.style.backgroundColor=color;swatch.append(part);}label.title=style.description;label.append(radio,swatch,el('strong',style.name));$('style-options').append(label);}
+ for(const style of styles){const label=el('label',undefined,'style-option'),radio=el('input');radio.type='radio';radio.name='style';radio.value=style.id;radio.checked=style.id===selected;radio.onchange=updateSummary;label.title=style.description;label.append(radio,el('span',style.name));$('style-options').append(label);}
  updateSummary();
 }
 function renderModules(selected=config.studio.defaults.modules){
@@ -32,12 +33,15 @@ function renderModules(selected=config.studio.defaults.modules){
  for(const item of config.studio.families){const label=el('label',undefined,'module-option'),input=el('input'),copy=el('span');input.type='checkbox';input.name='module';input.value=item.id;input.checked=item.required||selected.includes(item.id);input.disabled=!!item.required;input.onchange=updateSummary;copy.append(el('strong',item.name+(item.required?' · 必备':'')),el('small',item.description));label.append(input,copy);$('module-options').append(label);}
  updateSummary();
 }
-function lock(value){busy=value;document.body.classList.toggle('is-busy',value);for(const field of document.querySelectorAll('#studio-form fieldset'))field.disabled=value||exporting;for(const id of ['new-project','recent-runs','download','download-png'])$(id).disabled=value||exporting;for(const n of document.querySelectorAll('.input-remove,.recovery-actions button,.batch input'))n.disabled=value||exporting;$('plan').textContent=value?'创作进行中…':current?'生成一套新设计 ↗':'生成整店设计 ↗';updateSummary();}
+function lock(value){busy=value;if(value)closeCategory();document.body.classList.toggle('is-busy',value);for(const field of document.querySelectorAll('#studio-form fieldset'))field.disabled=value||exporting;for(const id of ['new-project','recent-runs','download','download-png'])$(id).disabled=value||exporting;for(const n of document.querySelectorAll('.input-remove,.recovery-actions button,.batch input'))n.disabled=value||exporting;$('plan').textContent=value?'创作进行中…':current?'生成一套新设计 ↗':'生成整店设计 ↗';updateSummary();}
+function viewInput(item){$('viewer-image').src=item.url;$('viewer-image').alt=item.name;$('image-viewer-title').textContent=item.name;$('viewer-meta').textContent=`${item.width} × ${item.height}${item.file?' · '+(item.file.size/1024/1024).toFixed(1)+' MB':''}`;$('image-viewer').showModal();}
+$('close-viewer').onclick=()=>$('image-viewer').close();
+$('image-viewer').onclick=e=>{if(e.target===$('image-viewer')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}};
 function renderInputs(){
- $('input-list').replaceChildren();$('input-count').textContent=selectedImages.length+' / 6';$('drop-zone').classList.toggle('has-images',!!selectedImages.length);$('upload-label').textContent=selectedImages.length?'添加图片':'上传商品图片';updateSummary();
- for(const item of selectedImages){const box=el('div',undefined,'input-item'),img=el('img'),remove=el('button','×','input-remove');img.src=item.url;img.alt=item.name;remove.type='button';remove.setAttribute('aria-label','移除 '+item.name);remove.disabled=busy||exporting;remove.onclick=()=>{if(busy||exporting)return;if(item.file)URL.revokeObjectURL(item.url);selectedImages.splice(selectedImages.indexOf(item),1);renderInputs();};box.append(img,remove,el('p',item.name),el('small',`${item.width} × ${item.height}${item.file?' · '+(item.file.size/1024/1024).toFixed(1)+' MB':' · 已保存'}`));$('input-list').append(box);}
+ $('input-list').replaceChildren();$('input-count').textContent=selectedImages.length+' / 6 张';$('upload-surface').classList.toggle('has-images',!!selectedImages.length);$('drop-zone').classList.toggle('has-images',!!selectedImages.length);$('drop-zone').classList.toggle('hidden',selectedImages.length>=6);$('upload-label').textContent=selectedImages.length?'添加图片':'把商品图片拖到这里';updateSummary();
+ for(const item of selectedImages){const box=el('div',undefined,'input-item'),preview=el('button',undefined,'input-preview'),img=el('img'),remove=el('button','×','input-remove');img.src=item.url;img.alt=item.name;preview.type='button';preview.setAttribute('aria-label','查看 '+item.name);preview.onclick=()=>viewInput(item);preview.append(img);remove.type='button';remove.setAttribute('aria-label','移除 '+item.name);remove.disabled=busy||exporting;remove.onclick=()=>{if(busy||exporting)return;if(item.file)URL.revokeObjectURL(item.url);selectedImages.splice(selectedImages.indexOf(item),1);renderInputs();};box.append(preview,remove);$('input-list').append(box);}
 }
-function clearImages(){uploadRevision++;for(const item of selectedImages)if(item.file instanceof File)URL.revokeObjectURL(item.url);selectedImages.length=0;$('screenshot').value='';notice('upload-errors','');renderInputs();}
+function clearImages(){uploadRevision++;$('image-viewer').close();for(const item of selectedImages)if(item.file instanceof File)URL.revokeObjectURL(item.url);selectedImages.length=0;$('screenshot').value='';notice('upload-errors','');renderInputs();}
 $('clear-images').onclick=()=>{if(busy||exporting)return;clearImages();notice('form-error','');$('screenshot').focus();};
 function addFiles(files){
  if(busy||exporting)return;
@@ -59,10 +63,29 @@ function addFiles(files){
  }).finally(()=>{uploadPending--;updateSummary();});
 }
 $('screenshot').onchange=e=>{addFiles(e.target.files);e.target.value='';};
-for(const name of ['dragenter','dragover'])$('drop-zone').addEventListener(name,e=>{e.preventDefault();if(!busy)$('drop-zone').classList.add('dragging');});
-for(const name of ['dragleave','drop'])$('drop-zone').addEventListener(name,e=>{e.preventDefault();$('drop-zone').classList.remove('dragging');if(name==='drop')addFiles(e.dataTransfer.files);});
+let dragDepth=0;
+for(const name of ['dragenter','dragover'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();if(name==='dragenter')dragDepth++;if(!busy&&!exporting)$('upload-surface').classList.add('dragging');});
+for(const name of ['dragleave','drop'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();dragDepth=name==='drop'?0:Math.max(0,dragDepth-1);if(!dragDepth)$('upload-surface').classList.remove('dragging');if(name==='drop')addFiles(e.dataTransfer.files);});
 document.addEventListener('paste',e=>{if(e.target.matches('input[type=text],textarea,[contenteditable]'))return;const files=e.clipboardData?.files;if(files?.length){e.preventDefault();addFiles(files);}});
 $('generation-mode').onchange=()=>renderStyles();$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
+let activeCategory=0;
+function closeCategory(){visible('category-options',false);$('category-trigger').setAttribute('aria-expanded','false');$('category-trigger').removeAttribute('aria-activedescendant');}
+function highlightCategory(index){const items=[...$('category-options').children];activeCategory=(index+items.length)%items.length;items.forEach((n,i)=>n.classList.toggle('active',i===activeCategory));$('category-trigger').setAttribute('aria-activedescendant',items[activeCategory].id);items[activeCategory].scrollIntoView({block:'nearest'});}
+function openCategory(){if(!config||busy||exporting)return;visible('category-options',true);$('category-trigger').setAttribute('aria-expanded','true');highlightCategory(config.studio.modes.findIndex(m=>m.id===$('generation-mode').value));}
+function chooseCategory(index){if(busy||exporting)return;$('generation-mode').value=config.studio.modes[index].id;renderStyles();closeCategory();$('category-trigger').focus();}
+function renderCategories(){
+ $('category-options').replaceChildren();config.studio.modes.forEach((mode,index)=>{const item=el('div',mode.name,'category-option');item.id='category-'+mode.id;item.dataset.value=mode.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(mode.id===$('generation-mode').value));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseCategory(index);$('category-options').append(item);});$('category-trigger').disabled=false;
+}
+$('category-trigger').onclick=()=>{$('category-trigger').getAttribute('aria-expanded')==='true'?closeCategory():openCategory();};
+$('category-trigger').onkeydown=e=>{
+ const open=$('category-trigger').getAttribute('aria-expanded')==='true';
+ if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();if(!open)openCategory();else highlightCategory(e.key==='Home'?0:e.key==='End'?config.studio.modes.length-1:activeCategory+(e.key==='ArrowDown'?1:-1));}
+ else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(open)chooseCategory(activeCategory);else openCategory();}
+ else if(e.key==='Escape'){e.preventDefault();closeCategory();}
+ else if(e.key==='Tab'&&open){$('generation-mode').value=config.studio.modes[activeCategory].id;renderStyles();closeCategory();}
+};
+document.addEventListener('click',e=>{if(!e.target.closest('.category-field'))closeCategory();});
+$('category-trigger').onblur=closeCategory;
 $('recommended-modules').onclick=()=>{if(config)renderModules();};
 const fileData=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('图片读取失败'));r.readAsDataURL(file);});
 async function inputData(item){if(item.file)return fileData(item.file);const response=await fetch(item.url);if(!response.ok)throw Error('已保存的商品原图不可用，请重新上传。');return fileData(await response.blob());}
@@ -96,7 +119,10 @@ function show(state){
  $('recovery').replaceChildren();$('recovery-note').textContent='';status('');lock(pending);
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请在左侧生成新方案。';}
  if(state.status==='needs-input'){status(state.workflow?.label||'请补充更清楚的商品图片。',true);$('recovery-note').textContent='调整左侧图片后，再生成新方案。';}
- if(state.status==='ready'&&total>filled){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');if(state.generationFailure?.kind!=='budget')recovery(filled?'继续未完成素材':'开始生成图片','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='已有结果会保留。';if(state.generationFailure&&state.generationFailure.kind==='crop'){recovery('重新生成未完成批次','/api/runs/'+state.id+'/generate',{regenerate:true}).className='';$('recovery-note').textContent+=' 重新生成会计入本套图片预算。';}}
+ if(state.status==='ready'&&total>filled){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');
+  if(state.generationFailure?.kind==='crop'){$('status').textContent='图片已保存，等待恢复排版';recovery('恢复已有图片','/api/runs/'+state.id+'/recover-images');$('recovery-note').textContent='识别保存的画面并组装，不重新生图。';}
+  else if(state.generationFailure?.kind!=='budget'){recovery(filled?'继续未完成素材':'开始生成图片','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='已有结果会保留。';}
+ }
  const preview=!!state.preview&&!!state.layout;visible('preview-panel',preview);
  if(preview){$('frame').style.height=Math.ceil(state.layout.height)+'px';const key=state.id+':'+state.plan.modules.map(m=>m.id).join(',');if(key!==previewKey){previewKey=key;$('frame').src=state.preview+'?v='+encodeURIComponent(key);}else updatePreview();$('open-preview').href=state.preview;requestAnimationFrame(fitPreview);}
  $('page-size').textContent=state.layout?`${state.plan.modules.length} 个模块 · 上下滚动浏览`:'上下滚动浏览整店';
@@ -113,6 +139,7 @@ function renderBatches(state,complete){
   const upload=el('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';upload.disabled=busy;upload.setAttribute('aria-label','补传第'+(index+1)+'组完整总图');box.append(el('p','已有完整总图可手动补传；保留分隔带，最大30 MB。'),upload);
   upload.onchange=async()=>{const f=upload.files[0];if(!f||busy)return;if(f.size>30*1024*1024){status('总图超过30 MB。',true);return;}lock(true);try{previewKey='';show(await api(`/api/runs/${state.id}/batches/${batch.id}`,{method:'POST',headers:{'Content-Type':f.type},body:f}));}catch(e){lock(false);status(e.message,true);}};
   const attempt=state.generatedSheets?.[batch.id];if(attempt){const link=el('a','查看已保存的原始总图 ↗');link.href=`/runs/${state.id}/${batch.id}-attempt-${attempt}-source.png`;link.target='_blank';link.rel='noopener';box.append(link);}
+  if(state.generationFailure?.kind==='crop'&&state.generationFailure.batchId===batch.id){const redo=el('button','重新生成未完成素材','text-button');redo.disabled=busy;redo.onclick=()=>{if(busy||exporting)return;lock(true);api(`/api/runs/${state.id}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({regenerate:true})}).then(show).catch(e=>{lock(false);status(e.message,true);});};box.append(el('p','恢复后仍不满意，可重新生成未完成素材；会计入本套图片预算。'),redo);}
   $('batches').append(box);
  }
 }
@@ -125,11 +152,11 @@ async function restoreRun(id){
 }
 async function recentRuns(){try{const runs=await api('/api/runs');$('recent-runs').replaceChildren(el('option','最近作品'));$('recent-runs').firstChild.value='';for(const run of runs){const item=el('option',`${run.name} · ${new Date(run.createdAt).toLocaleDateString('zh-CN')}`);item.value=run.id;$('recent-runs').append(item);}}catch{/* The current task remains usable if history is unavailable. */}}
 $('recent-runs').onchange=e=>{if(e.target.value)restoreRun(e.target.value);};
-$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;previewKey='';clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;$('module-settings').open=false;renderStyles();renderModules();for(const id of ['progress','run-info','preview-panel','download-actions','material-details'])visible(id,false);visible('empty-preview',true);$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
+$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;previewKey='';clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;$('module-settings').open=false;renderStyles();renderModules();for(const id of ['progress','run-info','preview-panel','download-actions','material-details','budget-status'])visible(id,false);visible('empty-preview',true);$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
 async function download(kind){if(busy||exporting||!current)return;exporting=true;lock(false);$('download-status').textContent='正在准备下载…';try{const result=await api(`/api/runs/${current.id}/download/${kind}`,{method:'POST'});const link=el('a');link.href=result.url;link.download='';document.body.append(link);link.click();link.remove();$('download-status').textContent=kind==='shop.png'?'长图已开始下载。':'素材包已开始下载。解压后按模块说明使用。';}catch(e){$('download-status').textContent=e.message+(kind==='shop.png'?' 你仍可单独下载素材包。':'');}finally{exporting=false;lock(false);}}
 $('download').onclick=()=>download('materials.zip');$('download-png').onclick=()=>download('shop.png');
 async function boot(){
- try{config=await api('/api/config');if(!config.studio)throw Error('页面已更新，服务仍是旧版本，请重启创作服务。');$('generation-mode').replaceChildren();for(const mode of config.studio.modes){const option=el('option',mode.name);option.value=mode.id;$('generation-mode').append(option);}$('generation-mode').disabled=false;renderStyles();renderModules();if(!config.configured)notice('config-notice','创作服务尚未配置完整。你可以准备图片与设计选项，配置完成后刷新再生成。');await recentRuns();const id=new URLSearchParams(location.search).get('run')||storage.get('store-planning-run');if(id&&/^[a-f0-9-]{36}$/.test(id))await restoreRun(id);else lock(false);}
+ try{config=await api('/api/config');if(!config.studio)throw Error('页面已更新，服务仍是旧版本，请重启创作服务。');$('generation-mode').replaceChildren();for(const mode of config.studio.modes){const option=el('option',mode.name);option.value=mode.id;$('generation-mode').append(option);}$('generation-mode').disabled=false;renderCategories();renderStyles();renderModules();if(!config.configured)notice('config-notice','创作服务尚未配置完整。你可以准备图片与设计选项，配置完成后刷新再生成。');await recentRuns();const id=new URLSearchParams(location.search).get('run')||storage.get('store-planning-run');if(id&&/^[a-f0-9-]{36}$/.test(id))await restoreRun(id);else lock(false);}
  catch(e){notice('config-notice',e.message||'无法连接创作服务，请刷新重试。',true);}
 }
 boot();

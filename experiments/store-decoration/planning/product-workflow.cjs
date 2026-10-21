@@ -4,7 +4,6 @@ const sharp = require('sharp');
 const { z } = require('zod');
 const { contentPrompt, evidenceFor, compileContent } = require('./content-plan.cjs');
 const { compose } = require('./compose.cjs');
-const { cropBatch } = require('./crop.cjs');
 const { askJson, searchWeb, publicSourceUrl, writeJson, redact } = require('./qwen-provider.cjs');
 const { generateSheet, recoverSheet } = require('./ark-image-provider.cjs');
 const { nextStage, cachedStage } = require('./stage-cache.cjs');
@@ -145,7 +144,8 @@ async function generateRemaining(run, save, { fetcher, regenerate = false } = {}
       run.state.generatedSheets = { ...(run.state.generatedSheets || {}), [batch.id]: attempt };
       setStage(run, 'cropping', `正在裁剪并填入 ${batch.id}`, save);
       phase = 'crop';
-      const report = await cropBatch(bytes, run.state.plan, batch.id, run.folder, batch);
+      const report = await require('./sheet-recovery.cjs').cropWithRecovery(bytes, run.state.plan, batch, run.folder, {fetcher,
+        onRecovery:()=>{run.state.cropRecoveryRequests=(run.state.cropRecoveryRequests||0)+1;setStage(run,'cropping','正在识别已保存总图的画面与文案，不重新生图',save);}});
       run.state.filledAssets = [...new Set([...run.state.filledAssets, ...report.crops.map(c => c.assetId)])];
       run.state.importedBatches = [...new Set([...run.state.importedBatches, batch.id])];
       run.state.cropReports = { ...(run.state.cropReports || {}), [batch.id]: report };
@@ -161,6 +161,24 @@ async function generateRemaining(run, save, { fetcher, regenerate = false } = {}
   run.state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);
   save(run.folder,run.state);
   return run.state;
+}
+async function recoverSavedBatch(run,save,{fetcher}={}){
+ const batch=run.state.batches.find(b=>b.id===run.state.generationFailure?.batchId);
+ if(!batch||run.state.generationFailure.kind!=='crop')throw Error('当前没有待恢复的裁剪批次。');
+ const attempt=run.state.generatedSheets?.[batch.id]||run.state.generationAttempts?.[batch.id];
+ const source=path.join(run.folder,`${batch.id}-attempt-${attempt}-source.png`);
+ if(!fs.existsSync(source))throw Error('尚未保存完整总图，无法仅恢复裁剪。');
+ run.state.status='generating';setStage(run,'cropping','正在恢复已保存图片，不重新生图',save);
+ try{
+  const report=await require('./sheet-recovery.cjs').cropWithRecovery(fs.readFileSync(source),run.state.plan,batch,run.folder,{fetcher,onRecovery:()=>{run.state.cropRecoveryRequests=(run.state.cropRecoveryRequests||0)+1;save(run.folder,run.state);}});
+  run.state.filledAssets=[...new Set([...run.state.filledAssets,...report.crops.map(c=>c.assetId)])];
+  run.state.importedBatches=[...new Set([...run.state.importedBatches,batch.id])];
+  run.state.cropReports={...run.state.cropReports,[batch.id]:report};
+  run.state.assetRevisions={...run.state.assetRevisions,...Object.fromEntries(report.crops.map(c=>[c.assetId,Date.now()]))};
+  compile(run);delete run.state.generationError;delete run.state.generationFailure;
+  run.state.status='ready';setStage(run,run.state.plan.assets.every(a=>run.state.filledAssets.includes(a.id))?'complete':'planned','已恢复保存的素材',save);
+ }catch(error){run.state.status='ready';run.state.generationError=redact(error.message).slice(0,600);setStage(run,'generation-failed','总图已保存，恢复尚未完成',save);}
+ return run.state;
 }
 async function productWorkflow(run, images, save, { fetcher, generate = true } = {}) {
   setStage(run, 'preparing', '正在处理商品列表截图', save);
@@ -280,4 +298,4 @@ async function selectStyleAndDesign(run, prepared, sources, save, { fetcher, gen
   if (generate) return generateRemaining(run, save, { fetcher });
   return run.state;
 }
-module.exports = { limits, recognitionSchema, researchSchema, designSchema, recognitionPrompt, searchPrompt, researchPrompt, designPrompt, validateRecognition, validateResearch, sourceChoices, cachedResearch, savedStyle, resumeResearch, applyDesign, prepareInputs, productWorkflow, generateRemaining };
+module.exports = { limits, recognitionSchema, researchSchema, designSchema, recognitionPrompt, searchPrompt, researchPrompt, designPrompt, validateRecognition, validateResearch, sourceChoices, cachedResearch, savedStyle, resumeResearch, applyDesign, prepareInputs, productWorkflow, generateRemaining, recoverSavedBatch };

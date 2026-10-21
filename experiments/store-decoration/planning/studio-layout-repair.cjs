@@ -2,9 +2,9 @@ const { z } = require('zod');
 const { entries } = require('./catalog.cjs');
 const { measureStudioModules } = require('./studio-layout.cjs');
 
-// A user-requested continuation of an otherwise valid final needs new content,
-// not another transcription of the complete page. Mixed failures still use the
-// full revision. This path never lowers the height requirement or adds a retry.
+// An otherwise valid final needs new content, not another transcription of the
+// complete page. Used once after revision and on user-requested continuation;
+// mixed failures are ineligible and the height requirement remains unchanged.
 function layoutRepairContext(revision, profile) {
   const changes = revision?.reviewContext?.requiredChanges, studio = profile?.studio;
   if (!(studio?.version >= 2) || changes?.code !== 'STOREFRONT_STUDIO_REQUIREMENTS'

@@ -300,11 +300,16 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       reviewed = applyRepair(result.value);
     }
   }
-  const layoutRepair = !reviewed && layoutRepairContext(incompleteRevision, profile);
-  if (layoutRepair) {
+  // A complete revision may still need real vertical content. Use the same
+  // focused completion on its first pass and on continuation, once per attempt.
+  // The model authors additions; the full compiler still checks the merged page.
+  const completeLayout = async revision => {
+    const layoutRepair = layoutRepairContext(revision, profile);
+    if (!layoutRepair) return null;
+    let completed = null;
     const base = 'layout-repair';
     const repairSignature = createHash('sha256').update(JSON.stringify({
-      version: layoutRepair.version, creativeSignature: signatureForDraft(incompleteRevision.creative),
+      version: layoutRepair.version, creativeSignature: signatureForDraft(revision.creative),
     })).digest('hex');
     let repairFailure;
     const applyRepair = (response, currentAdditions, budgetOptions) => {
@@ -312,7 +317,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       try {
         if (budgetOptions?.length) additions = applyLayoutBudgetChoice(currentAdditions, budgetOptions, response);
         else if (currentAdditions) additions = reviseLayoutAdditions(currentAdditions, response);
-        return parse(applyLayoutRepair(incompleteRevision.creative, layoutRepair, additions), 'design');
+        return parse(applyLayoutRepair(revision.creative, layoutRepair, additions), 'design');
       }
       catch (error) {
         repairFailure = { error: error.message, ...(error.schemaIssues ? { schemaIssues: error.schemaIssues } : {}),
@@ -331,15 +336,15 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
         const mergeFile = path.join(run.folder, priorRepair.name + '-merge.json');
         const merge = fs.existsSync(mergeFile) ? JSON.parse(fs.readFileSync(mergeFile, 'utf8')) : input;
         if (input.repairSignature === repairSignature && merge.repairSignature === repairSignature)
-          reviewed = cachedStage(run.folder, base, value => applyRepair(value, merge.currentAdditions, merge.budgetOptions))?.value || null;
+          completed = cachedStage(run.folder, base, value => applyRepair(value, merge.currentAdditions, merge.budgetOptions))?.value || null;
       } catch {}
     }
-    if (!reviewed) {
-      setStage(run, 'designing', `正在补充至少${layoutRepair.minimumAddedHeight}px的章节内容，保留已有页面`, save);
+    if (!completed) {
+      setStage(run, 'designing', '正在补充章节内容，完善整页浏览层次', save);
       const stage = nextStage(run.folder, base);
       run.state.planningRequestAttempts++; save(run.folder, run.state);
       const { componentOptions, existingModules, ...layout } = layoutRepair;
-      const creative = incompleteRevision.creative, content = creative.content;
+      const creative = revision.creative, content = creative.content;
       const previousInsertions = repairFailure?.previousInsertions;
       const currentAdditions = previousInsertions?.length && previousInsertions.every(p =>
         Number.isInteger(p?.afterModuleIndex) && Array.isArray(p?.modules) && p.modules.length
@@ -366,11 +371,13 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       const result = await askJson(run.folder, stage.name, budgetInput ? layoutBudgetPrompt : currentAdditions ? layoutRevisionPrompt : layoutRepairPrompt,
         budgetInput || input, { images: budgetInput ? [] : [...visual.images, ...productAttachments.map(i => i.data)], jsonMode: false,
           maxTokens: budgetInput ? 2000 : Math.min(24000, Math.max(6000, layoutRepair.remainingImages * 1800 + layoutRepair.remainingModules * 400)), fetcher });
-      reviewed = applyRepair(result.value, currentAdditions, budgetOptions);
+      completed = applyRepair(result.value, currentAdditions, budgetOptions);
     }
-  }
+    return completed;
+  };
+  if (!reviewed) reviewed = await completeLayout(incompleteRevision);
   const reconstruction = outlineRevisionInput(reviewDraft, profile);
-  reviewed ||= await call('design', {
+  const review = () => call('design', {
     ...context, draftSignature,
     ...(reconstruction || { draft: reviewDraft.creative, ...(reviewDraft.reviewContext || {
       pageOrder: reviewDraft.skeleton.plan.modules.map(m => ({ type: m.type, purpose: m.purpose, assetIds: m.props.assetIds, ...(m.story ? { story: m.story } : {}), ...(m.narrative ? { narrative: m.narrative } : {}) })),
@@ -380,6 +387,15 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       ? 'draft是上次已保存但未通过交付检查的最新修订稿。按requiredChanges修正明确问题及关联构图，保留其他已完成内容；需要时可调整相关组件和文案，返回完整终稿。仍遵守12张和两批预算，不声称看过尚未生成的成图。'
       : '这些槽位描述初稿显示方式，不冻结创意。可以修正款式、图片数量、顺序与组件组合，返回完整终稿；仍遵守12张和两批预算。只评审计划和参考，不声称看过尚未生成的成图。',
   }, true);
+  if (!reviewed) {
+    try { reviewed = await review(); }
+    catch (error) {
+      // Only an otherwise valid, under-height page with enough capacity qualifies.
+      // Invalid additions propagate immediately: no repair loop or full rewrite.
+      reviewed = await completeLayout(error.creativeDraft);
+      if (!reviewed) throw error;
+    }
+  }
 
   const { creative, skeleton } = reviewed;
   let plan = applyDesign(skeleton.plan, {

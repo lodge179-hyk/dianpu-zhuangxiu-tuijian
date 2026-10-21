@@ -154,6 +154,18 @@ const server = http.createServer(async (req, res) => {
       void completion.catch(error => { run.state.status = 'failed'; run.state.error = safeError(error); save(run.folder, run.state); }).finally(() => { planning = false; locks.delete(id); });
       return;
     }
+    const recoveryMatch=pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/recover-images$/);
+    if(req.method==='POST'&&recoveryMatch){
+      const id=recoveryMatch[1];
+      if(planning||locks.has(id))return json(res,409,{error:'已有任务正在执行，请等待完成。'});
+      const state=load(id);
+      if(state.status!=='ready'||state.generationFailure?.kind!=='crop')throw Error('当前没有待恢复的裁剪批次。');
+      locks.add(id);planning=true;
+      const completion=require('./product-workflow.cjs').recoverSavedBatch({id,folder:folderFor(id),state},save);
+      json(res,202,state);
+      void completion.catch(error=>{state.status='ready';state.generationError=safeError(error);save(folderFor(id),state);}).finally(()=>{locks.delete(id);planning=false;});
+      return;
+    }
     const generateMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/generate$/);
     if (req.method === 'POST' && generateMatch) {
       const id = generateMatch[1];
