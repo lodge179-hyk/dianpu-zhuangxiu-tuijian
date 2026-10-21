@@ -17,18 +17,9 @@
   for(const section of document.querySelectorAll('[data-kind^="carousel."]')){
     const slides=slots.filter(s=>section.contains(s.holder));if(slides.length<2)continue;
     section.setAttribute('aria-roledescription','轮播图');section.tabIndex=0;
-    const c={section,slides,index:0,playing:!reduced.matches,hover:false,focused:false,visible:true,dots:[]};
-    const show=index=>{c.index=(index+slides.length)%slides.length;slides.forEach((s,i)=>{s.holder.hidden=i!==c.index;s.holder.setAttribute('aria-hidden',String(i!==c.index));});c.dots.forEach((d,i)=>d.setAttribute('aria-current',String(i===c.index)));};
+    const c={section,slides,index:0,visible:true};
+    const show=index=>{c.index=(index+slides.length)%slides.length;slides.forEach((s,i)=>{s.holder.hidden=i!==c.index;s.holder.setAttribute('aria-hidden',String(i!==c.index));});};
     if(!staticView){
-      const bar=document.createElement('div');bar.className='preview-carousel-controls';
-      const button=(label,text,fn,cls='')=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',label);b.textContent=text;b.className=cls;b.onclick=fn;bar.append(b);return b;};
-      button('上一张','‹',()=>show(c.index-1));
-      slides.forEach((_,i)=>c.dots.push(button(`查看第${i+1}张`,'',()=>show(i),'slide-dot')));
-      button('下一张','›',()=>show(c.index+1));
-      const play=button(c.playing?'暂停轮播':'播放轮播',c.playing?'Ⅱ':'▶',()=>{c.playing=!c.playing;play.textContent=c.playing?'Ⅱ':'▶';play.setAttribute('aria-label',c.playing?'暂停轮播':'播放轮播');},'play-control');
-      section.append(bar);
-      section.onmouseenter=()=>{c.hover=true;};section.onmouseleave=()=>{c.hover=false;};
-      section.addEventListener('focusin',()=>{c.focused=true;});section.addEventListener('focusout',e=>{c.focused=section.contains(e.relatedTarget);});
       section.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(c.index+(e.key==='ArrowLeft'?-1:1));}});
       let start=null;
       section.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))start={x:e.clientX,y:e.clientY};});
@@ -67,21 +58,21 @@
   const ready=Promise.resolve(window.experimentReady).catch(()=>{});
   window.experimentReady=Promise.all([ready,update(initial)]).then(()=>{document.documentElement.dataset.ready='true';});
   // An independently opened full preview has no parent polling its state.
-  if(window.parent===window&&location.protocol!=='file:'&&initial.active){
+  if(!staticView&&window.parent===window&&location.protocol!=='file:'&&initial.id){
     const refresh=async()=>{
       try{
         if(!document.hidden){
           const response=await fetch(`/api/runs/${encodeURIComponent(initial.id)}`);
-          if(response.ok){const saved=await response.json();await update({...saved,active:saved.status==='generating',failed:!!saved.generationError,
+          if(response.ok){const saved=await response.json();await update({...saved,active:['planning','generating'].includes(saved.status),failed:!!saved.generationError,
             versions:Object.fromEntries((saved.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,saved.assetRevisions?.[id]||saved.generatedSheets?.[b.id]||1]))) });}
         }
       }catch{/* Retain the preview and retry only this read-only status request. */}
-      if(state.active)setTimeout(refresh,4000);
+      if((state.filledAssets||[]).length<initial.assets.length||state.active)setTimeout(refresh,4000);
     };
     setTimeout(refresh,4000);
   }
   if(!staticView&&carousels.length)setInterval(()=>{
     if(document.hidden||reduced.matches)return;
-    for(const c of carousels)if(c.playing&&!c.hover&&!c.focused&&c.visible&&c.slides.every(s=>s.loaded))c.show(c.index+1);
+    for(const c of carousels)if(c.visible&&c.slides.every(s=>s.loaded))c.show(c.index+1);
   },5000);
 })();

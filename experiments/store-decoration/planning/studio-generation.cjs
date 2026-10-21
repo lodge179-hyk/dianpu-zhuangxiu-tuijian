@@ -1,9 +1,10 @@
-function studioBatchPrompt(plan,batch,lookup,weights,total) {
+function studioBatchPrompt(plan,batch,lookup,weights,total,profile) {
  const fidelity=plan.studio.options.preserveProducts,editorial=plan.studio.version>=2;
  return [
   '生成一张可裁剪的店铺装修素材总图。每格是独立完整设计画面，不是网页，不画平台控件。逐格遵守指定的摄影、图标、插画或平面拼贴形式，不把所有格子都处理成摄影场景。',
   `整体主题：${plan.artDirection.concept}。统一联系：${plan.artDirection.anchors.join('；')}。用户风格：${plan.studio.style.name}，${plan.studio.style.direction}。设计色板：${plan.style.palette.join('、')}，只用于背景、图形和排字，不改变商品本色。背景色彩：${plan.style.background}；光线：${plan.style.lighting}；照片质感：${plan.style.photography}。`,
   '整体风格统一不等于所有图同一背景和强度。导航简化、商品浏览清楚、主banner形成焦点、细节提供信息。照片与图形可以共存；图标不继承摄影参考的台面、人物、纹理和阴影。图形/背景配色不能改变商品本色。',
+  ...(profile?.productVisualRules?.length?['【本品类的使用关系与可见结构】'+profile.productVisualRules.join('；')]:[]),
   fidelity ? '商品保真已开启：用户原图是商品身份依据，逐格仅展示指定原商品。保留形状、配色、可见纹样、包装、连接结构和比例，不用案例商品替换，不混合多款，不设计新款。不臆造看不到的部位；允许改变构图与环境。原商品标识保持原样，不改成其他品牌；除本格明确的设计文案外不增加文字。' : '商品是已确认经营范围内的创意示意，按collection指定款式；不复制视觉案例的品牌、商品、人物身份，不编造真实在售、材料或功能。',
   `严格${batch.rows.flat().length}个矩形格、${batch.rows.length}行，各行格数${batch.rows.map(r=>r.length).join('/')}；总图宽高比约1:${total.toFixed(2)}。`,
   ...batch.rows.map((row,i)=>`第${i+1}行占有效高度约${Math.round(weights[i]/total*100)}%：\n`+row.map((id,j)=>{

@@ -240,7 +240,7 @@ const server = http.createServer(async (req, res) => {
       const file = path.join(folderFor(fileMatch[1]), fileMatch[2]);
       if (!fs.existsSync(file)) return json(res, 404, { error: '文件不存在' });
       const type = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }[path.extname(file)];
-      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'" });
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'" });
       if(fileMatch[2]==='shop.html')return res.end(require('./preview.cjs').enhancePreview(fs.readFileSync(file,'utf8'),load(fileMatch[1])));
       return fs.createReadStream(file).pipe(res);
     }

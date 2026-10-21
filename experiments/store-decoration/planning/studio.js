@@ -21,6 +21,7 @@ function updateSummary(){
  $('plan').disabled=busy||exporting||uploadPending>0||!config.configured;
 }
 function renderStyles(selected='auto'){
+ renderCategories();
  const mode=config.studio.modes.find(m=>m.id===$('generation-mode').value);
  const styles=[{id:'auto',name:'AI 推荐',colors:['#E8EDDC','#D4DFC6','#B0C3A1'],description:'结合商品，自动确定设计方向'},...mode.styles];
  if(!styles.some(s=>s.id===selected))selected='auto';
@@ -69,23 +70,26 @@ for(const name of ['dragleave','drop'])$('upload-surface').addEventListener(name
 document.addEventListener('paste',e=>{if(e.target.matches('input[type=text],textarea,[contenteditable]'))return;const files=e.clipboardData?.files;if(files?.length){e.preventDefault();addFiles(files);}});
 $('generation-mode').onchange=()=>renderStyles();$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
 let activeCategory=0;
+const categoryModes=()=>config.studio.modes.filter(m=>!m.legacy||m.id===$('generation-mode').value);
 function closeCategory(){visible('category-options',false);$('category-trigger').setAttribute('aria-expanded','false');$('category-trigger').removeAttribute('aria-activedescendant');}
-function highlightCategory(index){const items=[...$('category-options').children];activeCategory=(index+items.length)%items.length;items.forEach((n,i)=>n.classList.toggle('active',i===activeCategory));$('category-trigger').setAttribute('aria-activedescendant',items[activeCategory].id);items[activeCategory].scrollIntoView({block:'nearest'});}
-function openCategory(){if(!config||busy||exporting)return;visible('category-options',true);$('category-trigger').setAttribute('aria-expanded','true');highlightCategory(config.studio.modes.findIndex(m=>m.id===$('generation-mode').value));}
-function chooseCategory(index){if(busy||exporting)return;$('generation-mode').value=config.studio.modes[index].id;renderStyles();closeCategory();$('category-trigger').focus();}
+function highlightCategory(index){const list=$('category-options'),items=[...list.children];activeCategory=(index+items.length)%items.length;items.forEach((n,i)=>n.classList.toggle('active',i===activeCategory));const item=items[activeCategory];$('category-trigger').setAttribute('aria-activedescendant',item.id);if(item.offsetTop<list.scrollTop)list.scrollTop=item.offsetTop;else if(item.offsetTop+item.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=item.offsetTop+item.offsetHeight-list.clientHeight;}
+function placeCategories(){const list=$('category-options'),r=$('category-trigger').closest('.category-field').getBoundingClientRect(),below=window.innerHeight-r.bottom-18,above=r.top-18,up=below<260&&above>below;list.dataset.placement=up?'above':'below';list.style.maxHeight=Math.min(430,Math.max(100,up?above:below))+'px';}
+function openCategory(){if(!config||busy||exporting)return;placeCategories();visible('category-options',true);$('category-trigger').setAttribute('aria-expanded','true');highlightCategory(categoryModes().findIndex(m=>m.id===$('generation-mode').value));}
+function chooseCategory(index){if(busy||exporting)return;$('generation-mode').value=categoryModes()[index].id;renderStyles();closeCategory();$('category-trigger').focus();}
 function renderCategories(){
- $('category-options').replaceChildren();config.studio.modes.forEach((mode,index)=>{const item=el('div',mode.name,'category-option');item.id='category-'+mode.id;item.dataset.value=mode.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(mode.id===$('generation-mode').value));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseCategory(index);$('category-options').append(item);});$('category-trigger').disabled=false;
+ $('category-options').replaceChildren();categoryModes().forEach((mode,index)=>{const item=el('div',undefined,'category-option');item.append(el('span',mode.name),el('small',mode.scope||''));item.setAttribute('aria-label',mode.name);item.id='category-'+mode.id;item.dataset.value=mode.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(mode.id===$('generation-mode').value));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseCategory(index);$('category-options').append(item);});$('category-trigger').disabled=false;
 }
 $('category-trigger').onclick=()=>{$('category-trigger').getAttribute('aria-expanded')==='true'?closeCategory():openCategory();};
 $('category-trigger').onkeydown=e=>{
  const open=$('category-trigger').getAttribute('aria-expanded')==='true';
- if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();if(!open)openCategory();else highlightCategory(e.key==='Home'?0:e.key==='End'?config.studio.modes.length-1:activeCategory+(e.key==='ArrowDown'?1:-1));}
+ if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();if(!open)openCategory();else highlightCategory(e.key==='Home'?0:e.key==='End'?categoryModes().length-1:activeCategory+(e.key==='ArrowDown'?1:-1));}
  else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(open)chooseCategory(activeCategory);else openCategory();}
  else if(e.key==='Escape'){e.preventDefault();closeCategory();}
- else if(e.key==='Tab'&&open){$('generation-mode').value=config.studio.modes[activeCategory].id;renderStyles();closeCategory();}
+ else if(e.key==='Tab'&&open){$('generation-mode').value=categoryModes()[activeCategory].id;renderStyles();closeCategory();}
 };
 document.addEventListener('click',e=>{if(!e.target.closest('.category-field'))closeCategory();});
 $('category-trigger').onblur=closeCategory;
+window.addEventListener('resize',()=>{if($('category-trigger').getAttribute('aria-expanded')==='true')placeCategories();});
 $('recommended-modules').onclick=()=>{if(config)renderModules();};
 const fileData=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('图片读取失败'));r.readAsDataURL(file);});
 async function inputData(item){if(item.file)return fileData(item.file);const response=await fetch(item.url);if(!response.ok)throw Error('已保存的商品原图不可用，请重新上传。');return fileData(await response.blob());}
@@ -99,7 +103,7 @@ $('studio-form').onsubmit=async e=>{
 };
 function fitPreview(){if($('preview-panel').classList.contains('hidden'))return;const width=Math.min(483,$('preview-canvas').clientWidth),scale=width/483;const height=Math.ceil((current?.layout?.height||0)*scale);$('preview-stage').style.width=width+'px';$('preview-stage').style.height=height+'px';$('frame').style.transform=`scale(${scale})`;}
 function updatePreview(){const state=current;if(!state?.plan)return;try{$('frame').contentWindow.storefrontPreview?.update({
- id:state.id,filledAssets:state.filledAssets||[],active:state.status==='generating',failed:!!state.generationError,
+ id:state.id,filledAssets:state.filledAssets||[],active:['planning','generating'].includes(state.status),failed:!!state.generationError,
  versions:Object.fromEntries((state.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,state.assetRevisions?.[id]||state.generatedSheets?.[b.id]||1]))),
 });}catch{/* A new frame will receive its state on load. */}}
 new ResizeObserver(fitPreview).observe($('preview-canvas'));$('frame').onload=()=>{fitPreview();updatePreview();};
@@ -110,12 +114,12 @@ function show(state){
  const pending=['planning','generating'].includes(state.status),total=state.plan?.assets.length||0,filled=state.plan?.assets.filter(a=>state.filledAssets?.includes(a.id)).length||0,complete=state.status==='ready'&&total>0&&filled===total&&!state.generationError;
  const studio=state.visualProfile?.studio||state.plan?.studio;
  visible('empty-preview',false);visible('run-info',true);$('run-info').textContent=studio?`${config.studio.modes.find(m=>m.id===studio.mode)?.name||studio.mode} · ${studio.style.name} · ${studio.options.preserveProducts?'商品保真':'创意示意'}`:'已保存的历史方案 · 保留原有设计规则';
- $('result-title').textContent=state.plan?.shop.name||'正在创作你的店铺';$('result-badge').textContent=complete?'已完成':pending?'创作中':state.status==='needs-input'?'需要补图':'待继续';
- visible('progress',!complete);const stage=complete?3:['generating','cropping','generation-failed'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style','planned'].includes(state.workflow?.stage)?1:0;
- for(const n of document.querySelectorAll('[data-stage]')){n.classList.toggle('active',Number(n.dataset.stage)===stage);n.classList.toggle('done',Number(n.dataset.stage)<stage);}
+ $('result-title').textContent=state.plan?.shop.name||studio?.options.shopName||'设计预览';$('result-badge').textContent=complete?'已完成':pending?'创作中':state.status==='needs-input'?'需要补图':'待继续';
+ visible('progress',!complete);const stage=complete?3:['generating','cropping','generation-failed','planned'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style'].includes(state.workflow?.stage)?1:state.plan?2:state.recognition?.sufficient?1:0;
+ $('progress').dataset.running=String(pending);
+ for(const n of document.querySelectorAll('[data-stage]')){const done=Number(n.dataset.stage)<stage,active=Number(n.dataset.stage)===stage;n.classList.toggle('active',active);n.classList.toggle('done',done);n.querySelector('.step-marker').textContent=done?'✓':'';n.querySelector('.step-state').textContent=done?'已完成':active?(pending?'进行中':'已暂停'):'待开始';if(active)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current');}
  $('progress-message').textContent=complete?'整店已完成，可以浏览并下载。':pending?(total?'图片正在陆续完成，可先浏览已完成部分。':'正在理解商品与设计整页…'):'已保存当前进度';$('asset-progress').textContent=total?`${filled} / ${total} 张已完成`:'';
  $('generation-progress').max=total||1;$('generation-progress').value=filled;visible('generation-progress',total>0&&!complete);
- $('budget-status').textContent=state.imageBudget?`本套图片预算已占用 ¥${(state.imageBudget.reservedFen/100).toFixed(2)} / ¥5`:'';visible('budget-status',!!state.imageBudget);
  $('recovery').replaceChildren();$('recovery-note').textContent='';status('');lock(pending);
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请在左侧生成新方案。';}
  if(state.status==='needs-input'){status(state.workflow?.label||'请补充更清楚的商品图片。',true);$('recovery-note').textContent='调整左侧图片后，再生成新方案。';}
@@ -152,7 +156,7 @@ async function restoreRun(id){
 }
 async function recentRuns(){try{const runs=await api('/api/runs');$('recent-runs').replaceChildren(el('option','最近作品'));$('recent-runs').firstChild.value='';for(const run of runs){const item=el('option',`${run.name} · ${new Date(run.createdAt).toLocaleDateString('zh-CN')}`);item.value=run.id;$('recent-runs').append(item);}}catch{/* The current task remains usable if history is unavailable. */}}
 $('recent-runs').onchange=e=>{if(e.target.value)restoreRun(e.target.value);};
-$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;previewKey='';clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;$('module-settings').open=false;renderStyles();renderModules();for(const id of ['progress','run-info','preview-panel','download-actions','material-details','budget-status'])visible(id,false);visible('empty-preview',true);$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
+$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;previewKey='';clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;$('module-settings').open=false;renderStyles();renderModules();for(const id of ['progress','run-info','preview-panel','download-actions','material-details'])visible(id,false);visible('empty-preview',true);$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
 async function download(kind){if(busy||exporting||!current)return;exporting=true;lock(false);$('download-status').textContent='正在准备下载…';try{const result=await api(`/api/runs/${current.id}/download/${kind}`,{method:'POST'});const link=el('a');link.href=result.url;link.download='';document.body.append(link);link.click();link.remove();$('download-status').textContent=kind==='shop.png'?'长图已开始下载。':'素材包已开始下载。解压后按模块说明使用。';}catch(e){$('download-status').textContent=e.message+(kind==='shop.png'?' 你仍可单独下载素材包。':'');}finally{exporting=false;lock(false);}}
 $('download').onclick=()=>download('materials.zip');$('download-png').onclick=()=>download('shop.png');
 async function boot(){

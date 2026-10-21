@@ -1,6 +1,7 @@
 // Category policy and references only. All four modes use the existing campaign
 // recognition, revision, native-slot, image generation and export implementation.
 const definitions = {
+  ...require('./category-catalog.cjs').extraDefinitions,
   apparel: {
     version: 1, label: '服装',
     traits: '廓形、长短与松量、领口袖型、可见织纹、垂坠或挺括、色彩搭配与穿着情境',
@@ -93,6 +94,7 @@ function categoryCampaignProfile(mode) {
       design: '一次修订叙事衔接、参考运用、款式变化、物理关系、图文容量与整套一致性。',
     },
     narrativeExample: d.narrativeExample, usageDirection: d.usageDirection, subjectFocus: d.subjectFocus,
+    productVisualRules: [d.usageDirection,d.physical,d.bounds],
     referenceIds: [...d.references], editorialReferences: d.editorialReferences,
     generationInstructions: {
       intro: `生成一张可裁剪的${d.label}店铺广告摄影素材总图。所有格属于同一视觉企划，每格是独立完整照片。${d.narrativeExample}不拼贴案例，不绘制网页，不把参考商品加入本店未经营品类。`,

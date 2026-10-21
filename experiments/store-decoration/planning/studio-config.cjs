@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const {categories,modeNames,extraStyles}=require('./category-catalog.cjs');
 
 // A saved studio snapshot is the contract for this task, including on resume.
 const families = [
@@ -11,6 +12,7 @@ const families = [
 ];
 const preset = (id, name, colors, description, direction) => ({ id, name, colors, description, direction });
 const styles = {
+  ...extraStyles,
   general: [
     preset('clean', '清爽品牌', ['#F5F4EF','#263E38','#BDCBBA'], '浅底、清晰轮廓、自然色彩', '大面积浅底；主体本色优先，导航用干净商品或简化图形，banner以尺度和留白建立焦点。'),
     preset('editorial', '杂志叙事', ['#EEE9E1','#242321','#A35C43'], '人物与静物交替，温暖而克制', '编辑式构图，生活场景与安静浏览交替，短标题与照片共同构图。'),
@@ -47,7 +49,6 @@ const styles = {
     preset('atelier', '质感工坊', ['#ECE4D8','#4A3E38','#A48262'], '温暖近景、细节与安静陈列', '可见纹理、提手连接与整体轮廓，细节只表示观察，不虚构手工工艺、皮革材质或产地。'),
   ],
 };
-const modeNames = { general:'通用', jewelry:'珠宝', digital:'数码', apparel:'服装', footwear:'鞋履', fragrance:'香氛', bags:'箱包' };
 const optionsSchema = z.object({
   modules: z.array(z.enum(families.map(f=>f.id))).min(1).max(6),
   styleId: z.string().max(30).default('auto'),
@@ -57,6 +58,7 @@ const optionsSchema = z.object({
 const studioSchema = z.object({ version:z.union([z.literal(1),z.literal(2),z.literal(3)]), mode:z.enum(Object.keys(modeNames)), options:optionsSchema,
   minModules:z.number().int().min(6).max(20), maxModules:z.union([z.literal(16),z.literal(24)]), maxAssets:z.union([z.literal(24),z.literal(40)]), maxBatches:z.union([z.literal(6),z.literal(10)]),
   minPageHeight:z.number().int().positive().optional(),
+  pageLength:z.object({preferredMin:z.number().int().positive(),preferredMax:z.number().int().positive(),strategy:z.literal('content-led')}).strict().optional(),
   style: z.object({ id:z.string(),name:z.string(),colors:z.array(z.string()),description:z.string(),direction:z.string() }).strict(),
 }).strict().superRefine((studio,ctx)=>{
   if(studio.version>=2 && !(studio.minPageHeight>=4800))ctx.addIssue({code:'custom',path:['minPageHeight'],message:'新版整店必须按原生组件高度达到4800px。'});
@@ -70,7 +72,7 @@ function createStudio(mode, input = {}, {version=3} = {}) {
   if (version===1 && !options.modules.some(m=>['carousel','poster','showcase'].includes(m))) throw Error('请至少选择轮播与横幅、主题海报或商品橱窗中的一项。');
   const style=options.styleId==='auto' ? preset('auto','AI 推荐',[], '根据商品选择合适的方向', '依据商品本色、顾客选择路径与实际内容选择设计方向。用主次尺度、色彩联系和清晰轮廓建立识别，不预设浅底、黑金或固定摄影棚。') : styles[mode].find(s=>s.id===options.styleId);
   if (!style) throw Error('此风格不属于当前品类，请重新选择。');
-  return studioSchema.parse({version,mode,options,style,...(version===1?{minModules:8,maxModules:16,maxAssets:24,maxBatches:6}:{minModules:version>=3?12:16,maxModules:24,maxAssets:40,maxBatches:10,minPageHeight:4800})});
+  return studioSchema.parse({version,mode,options,style,...(version===1?{minModules:8,maxModules:16,maxAssets:24,maxBatches:6}:{minModules:version>=3?12:16,maxModules:24,maxAssets:40,maxBatches:10,minPageHeight:4800,...(version>=3?{pageLength:{preferredMin:4800,preferredMax:7200,strategy:'content-led'}}:{})})});
 }
-function publicStudio() { return {version:3,families,modes:Object.entries(modeNames).map(([id,name])=>({id,name,styles:styles[id]})),defaults:{modules:['signboard','carousel'],styleId:'auto',preserveProducts:false,shopName:''},maxAssets:40,maxBatches:10,minModules:12,maxModules:24,imageBudgetFen:500}; }
+function publicStudio() { return {version:3,families,modes:categories.map(c=>({...c,styles:styles[c.id]})),defaults:{modules:['signboard','carousel'],styleId:'auto',preserveProducts:false,shopName:''},maxAssets:40,maxBatches:10,minModules:12,maxModules:24,imageBudgetFen:500}; }
 module.exports={ families,styles,optionsSchema,studioSchema,createStudio,publicStudio };

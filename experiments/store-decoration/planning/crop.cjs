@@ -36,7 +36,7 @@ function boundarySeparators(isSeparatorColor, box, imageWidth, imageHeight) {
   // A similarly colored gemstone inside the panel is not separator residue.
   return (x, y) => x >= left && x < right && y >= top && y < bottom && mask[(y - top) * width + x - left] === 1;
 }
-function framedRegions(isSeparator, width, height, minSide = 100) {
+function framedRegions(isSeparator, width, height, minSide = 100, { minFill = .97 } = {}) {
   // Separate outlined panels can sit on a non-magenta page with outer margins
   // and gaps between frames. Those exterior pixels are not content rows.
   // Find enclosed interiors from the actual borders, never from guessed ratios.
@@ -62,7 +62,7 @@ function framedRegions(isSeparator, width, height, minSide = 100) {
     }
     const boxWidth = right - left + 1, boxHeight = bottom - top + 1;
     if (exterior || Math.min(boxWidth, boxHeight) < minSide) continue;
-    if (tail / (boxWidth * boxHeight) < .97) return null;
+    if (tail / (boxWidth * boxHeight) < minFill) return null;
     boxes.push({ left, top, width: boxWidth, height: boxHeight });
   }
   return boxes.sort((a, b) => a.top - b.top || a.left - b.left);

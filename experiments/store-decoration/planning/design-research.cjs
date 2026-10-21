@@ -1,6 +1,11 @@
 // Observations from official page structure/accessible content, checked 2026-10-20.
 // Methods are options, never compulsory module sequences or product evidence.
 const sources={
+ rolex:{url:'https://www.rolex.com/watches',observation:'按系列与经典/专业方向组织入口，各系列配有独立表款主视觉。'},
+ aesopSkin:{url:'https://www.aesop.com/skin-care.html',observation:'包装浏览、生活情境与按商品类型选择分别展开。'},
+ dole:{url:'https://www.dolesunshine.com/us/en/',observation:'按产品形态浏览，同时用食用场景与食谱提供另一条路径。'},
+ bonne:{url:'https://bonnemaman.us/',observation:'商品入口按形态组织；食谱按口味与主题浏览，系列横幅与生活内容分担不同用途。'},
+ mujiHome:{url:'https://www.muji.eu/home/bedding',observation:'具体用品分类与商品列表组织浏览，空间和织物图片交代使用尺度。'},
  nike:{url:'https://www.nike.com.cn/',observation:'活动专题、系列与按运动项目浏览并存。'},
  ctf:{url:'https://www.ctf.com.cn/zh-hans/jewelry/index.html',observation:'分类入口包括系列、商品类型与送礼场景。'},
  apple:{url:'https://www.apple.com.cn/iphone/',observation:'产品家族比较、重点体验和生态关系分别展开。'},
@@ -37,9 +42,11 @@ const methods=[
   avoid:'入口只能来自已知商品；不为了凑四/五格捏造分类，不虚构推荐算法或问卷功能。'},
 ];
 function designResearch(mode){
- const choices=methods.filter(m=>m.modes.includes(mode)).map(({modes,...m})=>m);
+ const related={watches:['collection','focus','editorial','selection'],beauty:['occasion','focus','selection'],food:['occasion','collection','selection'],home:['occasion','editorial','selection']};
+ const categorySources={watches:['rolex'],beauty:['aesopSkin','aesop'],food:['bonne','dole'],home:['mujiHome','ikea']};
+ const choices=methods.filter(m=>m.modes.includes(mode)||related[mode]?.includes(m.id)).map(({modes,...m})=>({...m,...(categorySources[mode]?{sources:categorySources[mode]}:{})}));
  const ids=[...new Set(choices.flatMap(m=>m.sources))];
- return {version:1,checkedAt:'2026-10-20',scope:'官方网页内容与结构观察；不是这些网站的完整视觉审计，也不是本店商品证据。',
+ return {version:2,checkedAt:'2026-10-21',scope:'官方网页内容与结构观察；不是这些网站的完整视觉审计，也不是本店商品证据。',
   sources:Object.fromEntries(ids.map(id=>[id,sources[id]])),methods:choices,
   decision:'先在reason/narrative中说明本店顾客要如何选择、采用或组合哪些方法及原因。也可不采用，提出更适合的原创组织方式。再设计modules，不以方法名机械套顺序。'};
 }

@@ -4,7 +4,7 @@ const { usesPageDirection, pageDirectionStages } = require('./page-direction.cjs
 const { campaignProfile, usesJewelryCampaign, usesCampaignIdentity } = require('./campaign-contract.cjs');
 const { digitalCampaignProfile, usesDigitalCampaign } = require('./digital-campaign.cjs');
 const { categoryCampaignProfile, usesCategoryCampaign } = require('./category-campaign.cjs');
-const modeNames = { general: '通用', jewelry: '珠宝', digital: '数码', apparel: '服装', footwear: '鞋履', fragrance: '香氛', bags: '箱包' };
+const {modeNames,pageReferences,categories}=require('./category-catalog.cjs');
 
 // Saved tasks keep their visual rules; legacy jewelry tasks also skip the retired mode gate.
 const jewelryRecognitionPolicy = '用户已经选择珠宝模式，直接采用该模式，不进行适用性、品类白名单或案例覆盖判断，不需要输出 modeAssessment。独立识别实际经营商品及可见特点，不把其他商品改识别为珠宝；佩戴背景或道具不算经营商品。保留原有商品信息充足性判断，sufficient 只依据截图是否清晰、信息是否足够，不依据是否符合珠宝模式。商品描述仍使用原有 description 和 imageIndex 字段，不新增字段。';
@@ -138,7 +138,7 @@ const footwearProfile = {
 
 function createVisualProfile(mode = 'general', options) {
   const profile = mode === 'general' ? generalProfile : mode === 'jewelry' ? campaignProfile : mode === 'digital' ? digitalCampaignProfile : categoryCampaignProfile(mode);
-  if (!profile) throw Error('装修模式无效，请选择通用、珠宝、数码、服装、鞋履、香氛或箱包。');
+  if (!profile) throw Error('装修品类无效，请从当前品类列表选择。');
   const saved = JSON.parse(JSON.stringify(profile));
   saved.visualSkill = skillSnapshot(mode);
   if (usesJewelryCampaign(saved)) {
@@ -167,10 +167,13 @@ function createVisualProfile(mode = 'general', options) {
   if (options !== undefined) {
     saved.studio = require('./studio-config.cjs').createStudio(mode, options);
     saved.pageComposition = 'platform-slots-v1';
-    const pages={general:['seafood','flowers'],jewelry:['jewelry','seafood'],digital:['seafood','footwear'],apparel:['apparel','kids'],footwear:['footwear','kids'],fragrance:['beauty','flowers'],bags:['bags','flowers']};
-    saved.visualSkill.pageReferenceIds = pages[mode].map(name=>'studio-'+name+'-page');
+    saved.visualSkill.pageReferenceIds = pageReferences[mode].map(name=>'studio-'+name+'-page');
     saved.visualSkill.backgroundGuidance = 'studio-v1';
     saved.visualSkill.referenceIds = [...new Set([...saved.visualSkill.referenceIds,'studio-banner-wave','studio-nav-line','studio-banner-editorial','studio-heading-air'])];
+    const scope=categories.find(c=>c.id===mode).scope;
+    saved.stages.recognition+='\n所选入口的覆盖说明：'+scope+'。入口不是经营清单；从上传图片识别本店实际商品、形态和使用关系，不自动补齐整个入口下的子类，也不把渠道、价格定位或人物道具当作商品类别。';
+    saved.rules.push('按本店实际经营子类收窄设计。入口或案例中其他商品不自动纳入本次collection；不能因选择服装就同时加入男装、女装和童装。');
+    saved.rules.push('页面长度按实际内容组织，建议原生高度4800–7200px。先判断本店选择路径与每章新增信息，再在区间内自然收束；不是达到4800就停止，也不强凑7200。超出建议区间不自动截断、填空白或删内容，仍遵守图片和模块预算。');
     saved.designResearch = require('./design-research.cjs').designResearch(mode);
     saved.name = (modeNames[mode] || mode) + ' · 整店设计';
   }

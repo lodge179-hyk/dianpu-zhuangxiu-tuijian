@@ -53,7 +53,7 @@ test('new typography keeps a short Chinese title intact and preserves readable g
 test('product attachment preparation is local, deduplicates originals and fails on missing evidence',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-refs-'));try{await sharp({create:{width:100,height:100,channels:3,background:'#eeeeee'}}).jpeg().toFile(path.join(dir,'input-1.jpg'));const batch={studio:createStudio('bags',{preserveProducts:true}),productReferences:[{evidenceId:'product-1',imageIndex:1,description:'原商品'},{evidenceId:'product-2',imageIndex:1,description:'另一商品'}]};const result=await prepareProductReferences(dir,batch,3);assert.equal(result.images.length,1);assert.equal(result.records[0].attachment,4);assert.equal(result.records[0].products.length,2);batch.productReferences[0].imageIndex=2;await assert.rejects(()=>prepareProductReferences(dir,batch),/原图缺失/);batch.studio.options.preserveProducts=false;assert.equal((await prepareProductReferences(dir,batch)).images.length,0);}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('new page reference files are available locally for every category',async()=>{for(const mode of Object.keys(styles)){const visual=await prepareVisualReferences(createVisualProfile(mode,{}),{includePage:true});assert.equal(visual.pageReferences.length,2);assert.equal(visual.images.length,visual.references.length+2);}});
+test('new page reference files are available locally for every category',async()=>{for(const mode of Object.keys(styles)){const visual=await prepareVisualReferences(createVisualProfile(mode,{}),{includePage:true});const ids=createVisualProfile(mode,{}).visualSkill.pageReferenceIds;assert.deepEqual(visual.pageReferences.map(r=>r.id),ids);assert.equal(visual.images.length,visual.references.length+ids.length);}});
 for(const version of [1,2,3])test(`v${version} offline planning carries preserved products through recognition, creation and revision without generating images`,async()=>{
  const {productWorkflow}=require('./product-workflow.cjs');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-planning-'));const {profile,value}=(version===1?fixture:editorialFixture)(true);let calls=0;
  if(version===3)profile.studio=createStudio('bags',profile.studio.options);
@@ -415,6 +415,27 @@ test('vision recovery groups actual photo and caption regions, preserves pixels,
   assert.deepEqual(fs.readFileSync(path.join(dir,'assets',ids[0]+'.png')),first);
   const changed=await sharp(bytes).composite([{input:Buffer.from('<svg width="1" height="1" xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" fill="black"/></svg>'),left:0,top:0}]).png().toBuffer();
   await recoverByMeaning(changed,plan,batch,dir,{fetcher});assert.equal(calls,2,'Changed source invalidates the cached interpretation');
+ }finally{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('direct vision bounds recover open panels, clear separator fringes and commit only complete batches',async()=>{
+ const {recoverByMeaning}=require('./sheet-recovery.cjs'),{plan}=finished();
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'localized',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const bytes=await sharp(Buffer.from('<svg width="640" height="700" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="700" fill="white"/><rect x="10" y="10" width="620" height="310" fill="#ef22aa"/><rect x="18" y="18" width="604" height="294" fill="#902476"/><rect x="20" y="20" width="600" height="290" fill="#225577"/><rect x="100" y="250" width="300" height="20" fill="#cc3311"/><rect x="20" y="340" width="620" height="360" fill="#446655"/></svg>')).png().toBuffer();
+ let value={complete:true,assets:[{assetId:ids[0],boxes:[{left:28.125,top:25.714,right:971.875,bottom:445.714}]}]},calls=0;
+ const fetcher=async()=>{calls++;return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:'stop'}]}})};};
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-localized-')),prior=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-test-placeholder';
+ try{
+  fs.mkdirSync(path.join(dir,'assets'));fs.writeFileSync(path.join(dir,'assets',ids[0]+'.png'),'keep-existing');
+  await assert.rejects(recoverByMeaning(bytes,plan,batch,dir,{fetcher}),/遗漏/);
+  assert.equal(fs.readFileSync(path.join(dir,'assets',ids[0]+'.png'),'utf8'),'keep-existing');assert.equal(fs.existsSync(path.join(dir,'localized-region-assignment.json')),false);
+  value.assets.push({assetId:ids[1],boxes:[{left:31.25,top:485.714,right:1000,bottom:1000}]});
+  const report=await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(report.method,'vision-localization');assert.equal(report.crops.length,2);assert.equal(calls,2);
+  const first=fs.readFileSync(path.join(dir,'assets',ids[0]+'.png')),data=await sharp(first).removeAlpha().raw().toBuffer();let caption=0,pink=0;
+  for(let i=0;i<data.length;i+=3){if(data[i]===204&&data[i+1]===51&&data[i+2]===17)caption++;if(data[i]-data[i+1]>18&&data[i+2]-data[i+1]>12)pink++;}
+  assert.equal(caption,300*20,'caption survives localization and fitting');assert.equal(pink,0,'fringe color must not spread into padding');
+  await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(calls,2);assert.deepEqual(fs.readFileSync(path.join(dir,'assets',ids[0]+'.png')),first);
  }finally{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
 });
 

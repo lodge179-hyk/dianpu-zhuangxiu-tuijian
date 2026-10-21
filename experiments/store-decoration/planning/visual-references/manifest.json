@@ -1,6 +1,13 @@
 {
   "provenance": "User-provided visual examples and selected official brand images, with source recorded per entry. Images retain their original rights and are not covered by the skill MIT license. Use only as visual reference inputs, not exported shop assets.",
   "references": [
+    {"id":"watches-collection-v1","file":"watches-collection.jpg","source":"https://www.rolex.com/watches","imageUrl":"https://media.rolex.com/image/upload/v1775074850/rolexcom/094398bf1f99/collection/hub/watches-2026-land-dweller-hub.jpg","retrievedAt":"2026-10-21","sourcePixels":{"width":3840,"height":1600},"view":"full","focus":"浅色大面积背景中以方向明确的光影和完整腕表建立系列识别，金属亮暗连续。只借尺度、留白与反射；不复制表型、刻度样式、品牌或技术宣称。"},
+    {"id":"watches-editorial-v1","file":"watches-editorial.jpg","source":"https://www.rolex.com/watches/datejust","imageUrl":"https://media.rolex.com/image/upload/v1773075529/rolexcom/collection/family-pages/classic-watches/datejust/family-page/2026/roller-loop/01/classic-watches-datejust-m126231-0017_2511kj_0002_from_to_model_2511kj-f2-and-m126231-0017_2511kj_0003.jpg","retrievedAt":"2026-10-21","sourcePixels":{"width":3840,"height":2160},"view":"full","focus":"静物腕表放在黑白插画纸上，右侧是同款自然佩戴；蓝色与斜向日光串联两种尺度。借插画与实物、静物与使用的关系，不复制双栏网格、人物、表型或插画内容，不要求每张图都分屏。","purpose":"局部构图与使用关系"},
+    {"id":"beauty-ritual-v1","file":"beauty-ritual.jpg","source":"https://www.aesop.com/skin-care.html","imageUrl":"https://www.aesop.com/dw/image/v2/AANG_PRD/on/demandware.static/-/Sites-aesop-us-Library/default/dw7f9ae00a/images/pages/skincare/Aesop_Festive_2026_NGL_Category_Page_Skin_Care_Primary_Mobile_1080x1080px.webp?q=70&sfrm=jpg&sh=640&sm=cut&sw=640","retrievedAt":"2026-10-21","sourcePixels":{"width":640,"height":640},"view":"full","focus":"两只滴管瓶在金属台面上形成高低关系，暖色球灯与冷色背景制造反差。借生活尺度、透明容器与光色关系，不复制包装、品牌、山景或灯具，不暗示成分功效。","purpose":"生活情境与光色关系"},
+    {"id":"home-room-v1","file":"home-room.jpg","source":"https://www.muji.eu/home/bedding","imageUrl":"https://cdn11.bigcommerce.com/s-4b0oh2xvlj/images/stencil/960w/image-manager/26aw-781x1080-story-beds-mattresses.jpg","retrievedAt":"2026-10-21","sourcePixels":{"width":781,"height":1080},"view":"full","focus":"床品和毯子的垂坠交代使用尺度，暖木与浅墙衬托白色织物，空间与织纹各有层次。只借自然光与铺陈关系，不复制家具、配色或材质宣称，非床品不套卧室。","purpose":"生活情境与光色关系"},
+    {"id":"home-textile-v1","file":"home-textile.jpg","source":"https://www.muji.eu/home/bedding","imageUrl":"https://cdn11.bigcommerce.com/s-36unquhwg5/images/stencil/1280x1280/products/8760/2649432/P-19742-H-000000-601531_03__15802.1765475193.jpg?c=1","retrievedAt":"2026-10-21","sourcePixels":{"width":1260,"height":1260},"view":"full","focus":"织物近摄保留颗粒织纹，连续褶皱形成明暗层次。仅用于确有织物商品的局部表现，不复制条纹、纤维成分、支数或工艺说明。","purpose":"局部织物细节，不作为整店风格基准"},
+    {"id":"food-selection-v1","file":"food-selection.jpg","source":"https://bonnemaman.us/","imageUrl":"https://cdn.shopify.com/s/files/1/0854/3852/9880/files/Bonne_Maman_core_preserves_desktop.jpg?v=1786995550","retrievedAt":"2026-10-21","sourcePixels":{"width":2880,"height":1050},"view":"full","focus":"浅色连续台面上，同类容器以前后高低关系成组，红色细节串联包装与周围小物；横幅边缘保持安静。借层级、真实承托与色点联系，不复制果酱罐、格纹包装、水果种类、标签及品牌，不把所有食品都包装成果酱。","purpose":"系列浏览与横幅构图"},
+    {"id":"food-table-v1","file":"food-table.jpg","source":"https://bonnemaman.us/blogs/recipe","imageUrl":"https://cdn.shopify.com/s/files/1/0854/3852/9880/articles/Bonne_Maman_Strawberry_French_Toast.jpg?v=1788547374","retrievedAt":"2026-10-21","sourcePixels":{"width":1080,"height":1350},"view":"full","focus":"俯拍把大烤盘、单份餐盘、小碗与局部出画的餐具联系起来，份量和尺度不同，以红色点缀串联。只借大小节奏与摆放关系，不复制包装、食谱或配料；不要把画面密度带到每一图，非食用场景不套餐桌。","purpose":"局部餐桌关系，不作为整店风格基准"},
     {"id":"studio-banner-wave","file":"studio-seafood-page.png","crop":{"left":0.263,"top":0.702,"width":0.223,"height":0.18},"focus":"短横幅：简短主标题与次级文字，波浪轮廓、轻图形与负空间共同构图；不用公告条，不照搬按钮和促销宣称。","source":"用户提供店铺样例的局部；仅借设计方法","view":"crop"},
     {"id":"studio-nav-line","file":"studio-seafood-page.png","crop":{"left":0.012,"top":0.336,"width":0.222,"height":0.25},"focus":"两排蓝色笔触图标，统一线条而不重复轮廓；借类别识别与轻盈底，不照搬海鲜图案或文字。","source":"用户提供店铺样例的局部；仅借设计方法","view":"crop"},
     {"id":"studio-banner-editorial","file":"studio-footwear-page.png","crop":{"left":0.011,"top":0.144,"width":0.225,"height":0.275},"focus":"纵向人物主题画面：短标题在底部平静区域，渐变与空间共同衬字，主体不被文字板切断；不复制人物、品牌或按钮。","source":"用户提供店铺样例的局部；仅借设计方法","view":"crop"},
@@ -65,6 +72,10 @@
     "footwear": ["footwear-diagonal", "footwear-pair"]
   },
   "generationModes": {
+    "watches": ["watches-collection-v1","watches-editorial-v1"],
+    "beauty": ["beauty-ritual-v1","fragrance-product-v1"],
+    "food": ["food-selection-v1","food-table-v1"],
+    "home": ["home-room-v1","home-textile-v1"],
     "apparel": ["apparel-urban-v1","apparel-studio-v1","apparel-silhouette-v1","apparel-drape-v1","apparel-collection-v1"],
     "fragrance": ["fragrance-interior-v1","fragrance-product-v1","fragrance-home-v1","fragrance-art-v1"],
     "bags": ["bags-worn-v1","bags-graphic-v1","bags-shape-v1","bags-street-v1"],
