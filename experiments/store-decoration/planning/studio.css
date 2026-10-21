@@ -28,3 +28,13 @@
 .phone{border:5px solid #eef1ed;border-radius:24px;box-shadow:0 12px 32px #263e2c06}.preview-toolbar{margin-top:18px}
 @media(min-width:1450px){.result-panel{padding-top:4px}}@media(max-width:1200px){.result-panel{padding:4px 0 24px}}
 @media(max-width:800px){.result-panel{padding:12px 0 0;min-height:420px}.empty-preview{min-height:560px}.card{margin-bottom:38px}.header-actions{gap:0}#recent-runs{gap:8px;padding:8px}.recent-options{right:-54px;width:min(310px,calc(100vw - 32px))}.result-header h2{font-size:18px}.workspace{gap:44px}.run-info{margin-bottom:22px}.phone{border-width:4px}.preview-toolbar{margin-top:20px}}
+
+/* Category sets the context; optional preferences stay together in that context. */
+.upload-footer{justify-content:flex-end;margin-top:12px}
+.design-settings{margin-bottom:30px}.design-settings>.category-field{margin-bottom:22px}.design-settings #category-label{font-size:14px;font-weight:600}.design-settings #category-trigger{margin-top:14px}
+.design-preferences>summary{display:flex;align-items:center;justify-content:space-between;gap:20px;list-style:none;padding:8px 0;font-size:13px}.preference-heading{min-width:0}.preference-heading small{display:block;margin-top:5px;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:310px}.design-preferences>summary>.module-chevron{font-size:16px;color:var(--muted);flex-shrink:0}.design-preferences-body{padding:18px 0 20px}.design-preferences[open]>.design-preferences-body{animation:preference-reveal .22s ease-out}
+.design-fields{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:24px;margin-top:26px;align-items:start}.toggle-control{height:44px;display:flex;align-items:center;margin-top:12px}.product-setting>label{cursor:pointer}.product-setting .switch{display:block}
+.design-preferences[open] #design-summary{display:none}
+.design-settings #module-settings{margin-top:14px}.design-settings .module-icon{display:none}.design-settings .module-heading{gap:0}.design-settings .module-tail{gap:16px}.design-settings .module-heading small{max-width:270px}
+@keyframes preference-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:800px){.preference-heading small{max-width:calc(100vw - 92px)}.design-fields{gap:20px;grid-template-columns:minmax(0,1fr) 100px}.design-settings .module-heading small{max-width:calc(100vw - 130px)}}
