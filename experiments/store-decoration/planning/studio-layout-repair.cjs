@@ -1,20 +1,23 @@
 const { z } = require('zod');
 const { entries } = require('./catalog.cjs');
 const { measureStudioModules } = require('./studio-layout.cjs');
+const { assessPageLength, pageLengthPolicy } = require('./studio-page-length.cjs');
 
 // An otherwise valid final needs new content, not another transcription of the
 // complete page. Used once after revision and on user-requested continuation;
 // mixed failures are ineligible and the height requirement remains unchanged.
 function layoutRepairContext(revision, profile) {
   const changes = revision?.reviewContext?.requiredChanges, studio = profile?.studio;
-  if (!(studio?.version >= 2) || changes?.code !== 'STOREFRONT_STUDIO_REQUIREMENTS'
+  const advisory = studio?.version >= 3 && !!revision?.skeleton;
+  if (!(studio?.version >= 2) || (!advisory && (changes?.code !== 'STOREFRONT_STUDIO_REQUIREMENTS'
     || !changes.layoutFeedback || changes.studioIssues?.length !== 1
     || changes.schemaIssues?.length || changes.structureIssues?.length
-    || changes.referenceIssues?.length || changes.copyIssues?.length || changes.reduceByAtLeast) return null;
+    || changes.referenceIssues?.length || changes.copyIssues?.length || changes.reduceByAtLeast))) return null;
   const content = revision.creative.content, measured = measureStudioModules(content.modules);
+  const targetHeight = pageLengthPolicy(studio).preferredMin;
   const imageCount = content.modules.reduce((total, m) => total + m.visuals.length, 0);
   const remainingModules = studio.maxModules - content.modules.length, remainingImages = studio.maxAssets - imageCount;
-  if (measured.height >= studio.minPageHeight || measured.height !== changes.layoutFeedback.currentHeight
+  if (measured.height >= targetHeight || (!advisory && measured.height !== changes.layoutFeedback.currentHeight)
     || remainingModules < 1 || remainingImages < 1) return null;
   const componentOptions = Object.values(entries).filter(e => e.family !== 'signboard').map(e => ({
     type: e.type, description: e.description,
@@ -28,11 +31,12 @@ function layoutRepairContext(revision, profile) {
   // If addition cannot possibly meet the target, keep the existing full-layout
   // revision available; that path can reorganize existing modules too.
   const maxHeightPerImage = Math.max(...componentOptions.flatMap(e => e.variants.filter(v => v.images).map(v => v.height / v.images)));
-  if (measured.height + remainingImages * maxHeightPerImage < studio.minPageHeight) return null;
+  if (!advisory && measured.height + remainingImages * maxHeightPerImage < targetHeight) return null;
   return {
-    version: 1, width: measured.width, currentHeight: measured.height, minimumFinalHeight: studio.minPageHeight,
-    minimumAddedHeight: Math.ceil(studio.minPageHeight - measured.height),
-    suggestedFinalHeight: Math.max(studio.minPageHeight, 5200),
+    version: 1, width: measured.width, currentHeight: measured.height, minimumFinalHeight: targetHeight,
+    minimumAddedHeight: Math.ceil(targetHeight - measured.height),
+    suggestedFinalHeight: Math.max(targetHeight, 5200),
+    ...(advisory ? {lengthAdvice:assessPageLength(content.modules,studio)} : {}),
     remainingModules, remainingImages, componentOptions,
     existingModules: content.modules.map((m, index) => ({
       index, type: m.type, chapter: m.chapter, message: m.message, transition: m.transition,

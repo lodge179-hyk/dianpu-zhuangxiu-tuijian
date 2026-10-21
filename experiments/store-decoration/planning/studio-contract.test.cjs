@@ -667,7 +667,7 @@ test('layout repair rejects no-op, duplicated, out-of-scope, over-budget and sti
  const unknown=structuredClone(patch);unknown.insertions[0].modules[0].visuals[0].visualPlan.designIds=['design-99'];
  assert.throws(()=>compileCreative(applyLayoutRepair(draft.creative,context,unknown),recognition,profile),/未定义款式/);
 });
-for(const [version,outcome] of [[2,'success'],[3,'success'],[3,'short'],[3,'mixed']])test(`fresh v${version} revision completes height once before publication (${outcome})`,async()=>{
+for(const [version,outcome] of [[2,'success'],[3,'success'],[2,'short'],[3,'mixed']])test(`fresh v${version} revision completes height once before publication (${outcome})`,async()=>{
  const {planCampaign}=require('./campaign-workflow.cjs');
  const {profile,value}=shortEditorialFixture();profile.studio.version=version;
  const latest=structuredClone(value);latest.concept='修订后的主题必须保留';
@@ -765,9 +765,9 @@ for(const failFirst of [false,true])test(`layout continuation uses one focused r
   const relative=path.relative(os.tmpdir(),dir);assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative));fs.rmSync(dir,{recursive:true,force:true});
  }
 });
-for(const outcome of ['success','duplicate','transport'])test(`duplicate additions receive combined diagnostics and one bounded correction (${outcome})`,async()=>{
+for(const outcome of ['success','duplicate','transport'])test(`legacy v2 duplicate additions receive combined diagnostics and one bounded correction (${outcome})`,async()=>{
  const {planCampaign}=require('./campaign-workflow.cjs');
- const {profile,value,context}=shortEditorialFixture();profile.studio.version=3;
+ const {profile,value,context}=shortEditorialFixture();profile.studio.version=2;
  const duplicate=layoutInsertions(value,context,{short:true});
  duplicate.insertions[0].modules[0].visuals=[structuredClone(value.content.modules[1].visuals[0])];
  const valid=layoutInsertions(value,context);

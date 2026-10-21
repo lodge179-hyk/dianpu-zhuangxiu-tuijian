@@ -307,7 +307,7 @@ test('repair targets locate duplicate pictures and new text beside an existing t
  assert.deepEqual(layoutRevisionTargets(context,additions,{}),[]);
 });
 
-test('v3 allows consecutive substantive text while retaining text and real-height validation',()=>{
+test('v3 allows consecutive substantive text and reports actual height as advice',()=>{
  const profile=createVisualProfile('bags',{modules:['signboard']});
  const value=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1]),['text.multiline',0],['text.link',0]]);
  value.content.modules.at(-2).text='按使用场景选择合适的搭配。';value.content.modules.at(-1).text='继续了解店铺的其他系列。';
@@ -315,7 +315,8 @@ test('v3 allows consecutive substantive text while retaining text and real-heigh
  assert.equal(result.skeleton.plan.modules.at(-2).props.text,value.content.modules.at(-2).text);
  assert.equal(result.skeleton.plan.modules.at(-1).props.text,value.content.modules.at(-1).text);
  const short=structuredClone(value);short.content.modules.filter(m=>m.type==='poster.single').forEach(m=>m.type='carousel.small');
- assert.throws(()=>compileCreative(short,recognition,profile),/少于4800/);
+ const shortResult=compileCreative(short,recognition,profile);
+ assert.equal(shortResult.skeleton.layoutAssessment.status,'short');assert.equal(shortResult.skeleton.layoutAssessment.shouldEnrich,true);
  value.content.modules.at(-1).text='';assert.throws(()=>compileCreative(value,recognition,profile),/text/);
 });
 
@@ -402,4 +403,70 @@ test('short additions receive measured layout choices without extra images or au
  assert.deepEqual(layoutTypeOptions({...context,remainingModules:1},additions),[]);
  assert.deepEqual(layoutTypeOptions({...context,minimumFinalHeight:4000},additions),[]);
  const bad=structuredClone(additions);bad[0].modules[0].visuals.pop();assert.deepEqual(layoutTypeOptions(context,bad),[]);
+});
+
+test('v3 length advice survives plan validation without weakening actual delivery constraints',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const near=page([['signboard.minimal',0],...Array(9).fill(['poster.single',1]),['carousel.small',1],['text.single',0]]);
+ const result=compileCreative(near,recognition,profile);
+ assert.equal(result.skeleton.layoutAssessment.status,'near-range');
+ assert.ok(result.skeleton.layoutAssessment.currentHeight<4800);
+ assert.equal(result.skeleton.layoutAssessment.shouldEnrich,false);
+ assert.doesNotThrow(()=>require('./plan.cjs').validatePlan(result.skeleton.plan));
+ const long=compileCreative(page([['signboard.minimal',0],...Array(20).fill(['poster.single',1])]),recognition,profile);
+ assert.equal(long.skeleton.layoutAssessment.status,'above-range');assert.equal(long.skeleton.plan.modules.length,21);
+ const required=structuredClone(profile);required.studio.options.modules.push('navigation');
+ assert.throws(()=>compileCreative(near,recognition,required),/缺少用户/);
+ const bad=structuredClone(near);bad.content.modules[1].type='poster.invented';assert.throws(()=>compileCreative(bad,recognition,profile),/不存在模块类型/);
+ bad.content.modules[1].type='poster.single';bad.content.modules[1].visuals.push(structuredClone(bad.content.modules[1].visuals[0]));
+ assert.throws(()=>compileCreative(bad,recognition,profile),/独立图片|poster.single requires/);
+ const over=page([['signboard.minimal',0],...Array(12).fill(['carousel.medium',5])]);assert.throws(()=>compileCreative(over,recognition,profile),/60张/);
+});
+
+for(const outcome of ['near','complete','partial','duplicate','over-budget','bad-reference','transport','truncated','configuration'])
+test(`v3 optional length enrichment preserves a usable plan and cannot loop on continuation (${outcome})`,async t=>{
+ const {planCampaign}=require('./campaign-workflow.cjs');
+ const profile=createVisualProfile('bags',{modules:['signboard']}),dir=temporary(t);
+ const base=outcome==='near'
+  ?page([['signboard.minimal',0],...Array(9).fill(['poster.single',1]),['carousel.small',1],['text.single',0]])
+  :page([['signboard.minimal',0],...Array(11).fill(['carousel.small',1])]);
+ const baseline=compileCreative(base,recognition,profile),previous=process.env.DASHSCOPE_API_KEY;
+ process.env.DASHSCOPE_API_KEY='offline-placeholder';
+ const run={folder:dir,state:{inputs:[],recognition:{...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'弧形手袋'}],freedom:'背景构图',avoid:'不换经营方向'}},planningRequestAttempts:1,imageGenerationCallsByThisTool:0}};
+ let calls=0;
+ try{
+  const options={reuse:false,setStage:()=>{},fetcher:async(_url,init)=>{
+   calls++;assert.ok(calls<=3,'length enrichment must not retry');
+   const input=JSON.parse(JSON.parse(init.body).input.messages[1].content[0].text);
+   let value=base;
+   if(calls===2){assert.ok(input.layoutAdvice);assert.equal(input.layoutAdvice.shouldEnrich,outcome!=='near');if(outcome==='configuration')delete process.env.DASHSCOPE_API_KEY;}
+   if(calls===3){
+    assert.notEqual(outcome,'near');assert.equal(input.layout.lengthAdvice.advisory,true);
+    if(outcome==='transport')throw Error('offline request interrupted');
+    const n=outcome==='partial'?1:outcome==='over-budget'?8:5;
+    const modules=Array.from({length:n},(_,i)=>{
+     const m=structuredClone(base.content.modules[1]);m.type=outcome==='over-budget'?'carousel.medium':'carousel.large';m.chapter='新增使用关系'+i;
+     m.visuals[0].subject='新增画面'+i;m.visuals[0].visualPlan.picture='有区别的使用场景'+i+'，展示手持时弧形包身与人的尺度关系。';
+     if(outcome==='over-budget')m.visuals=Array.from({length:5},()=>structuredClone(m.visuals[0]));
+     if(outcome==='bad-reference')m.visuals[0].visualPlan.designIds=['design-404'];
+     return m;
+    });
+    if(outcome==='duplicate')modules[0].visuals=[structuredClone(base.content.modules[1].visuals[0])];
+    value={insertions:[{afterModuleIndex:base.content.modules.length-1,modules}]};
+   }
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:calls===3&&outcome==='truncated'?'length':'stop'}]}}),{status:200});
+  }};
+  await planCampaign(run,profile,()=>{},options);
+  assert.equal(calls,['near','configuration'].includes(outcome)?2:3);assert.ok(run.state.plan);assert.equal(run.state.imageGenerationCallsByThisTool,0);
+  const final=JSON.parse(fs.readFileSync(path.join(dir,'creative-final.json')));
+  assert.deepEqual(final.content.modules.slice(0,base.content.modules.length),baseline.creative.content.modules);
+  const grew=['complete','partial'].includes(outcome);
+  assert.equal(final.content.modules.length>base.content.modules.length,grew);
+  if(outcome==='complete')assert.ok(run.state.layoutAssessment.currentHeight>=4800);
+  if(outcome==='partial')assert.equal(run.state.layoutAssessment.status,'short');
+  const before=JSON.stringify(run.state.plan),count=calls,attempts=run.state.planningRequestAttempts;
+  await planCampaign(run,profile,()=>{},{...options,reuse:true});
+  assert.equal(calls,count);assert.equal(run.state.planningRequestAttempts,attempts);assert.equal(JSON.stringify(run.state.plan),before);
+  assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(base));
+ }finally{if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;}
 });

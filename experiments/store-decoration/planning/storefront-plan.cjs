@@ -5,6 +5,7 @@ const { campaignVisualSchema, campaignBackdropSchema } = require('./campaign-con
 const { validatePlan, aspectRatios } = require('./plan.cjs');
 const { contentBatches, evidenceFor } = require('./content-plan.cjs');
 const { artworkGeometry, artworkBrief, artworkFitFeedback } = require('./slot-artwork.cjs');
+const { assessPageLength } = require('./studio-page-length.cjs');
 
 function compileStorefront(brief, value, recognition, profile) {
   const studio=profile.studio, maxAssets=studio?.maxAssets || 12;
@@ -50,7 +51,7 @@ function compileStorefront(brief, value, recognition, profile) {
       const measured = require('./studio-layout.cjs').measureStudioModules(content.modules);
       const actualImages = content.modules.reduce((sum, m) => sum + m.visuals.length, 0);
       const studioIssues = [];
-      if (measured.height < studio.minPageHeight) studioIssues.push(`当前按原生组件计算高${Math.round(measured.height)}px，至少${studio.minPageHeight}px。增加有实际内容的纵向模块；横向多图不增加页面高度，不拉伸或堆空白。`);
+      if (studio.version < 3 && measured.height < studio.minPageHeight) studioIssues.push(`当前按原生组件计算高${Math.round(measured.height)}px，至少${studio.minPageHeight}px。增加有实际内容的纵向模块；横向多图不增加页面高度，不拉伸或堆空白。`);
       if (content.modules.length < studio.minModules) studioIssues.push(`当前${content.modules.length}个模块，需要${studio.minModules}至${studio.maxModules}个有实际内容的模块。`);
       for (const family of studio.options.modules) if (!content.modules.some(m => m.type.startsWith(family + '.'))) studioIssues.push(`缺少用户必含的${family}模块。`);
       if (actualImages > maxAssets) studioIssues.push(`当前${actualImages}张图片，最多${maxAssets}张。`);
@@ -65,7 +66,7 @@ function compileStorefront(brief, value, recognition, profile) {
     }
   }
   const designs = new Map(), categories = new Set(), assets = [], modules = [], tasks = [], decisions = [], copyIssues = [], referenceIssues = [], studioIssues=[];
-  let layoutFeedback;
+  let layoutFeedback, layoutAssessment;
   const focalModule=studio?.version>=3
     ? content.modules.find(m=>m.emphasis==='primary')||content.modules.find(m=>/^(poster|carousel|showcase)\./.test(m.type))
     : studio ? content.modules.find(m=>m.type.startsWith('carousel.') && (!editorial || m.type!=='carousel.small')) || content.modules.find(m=>m.type.startsWith('poster.')) || content.modules.find(m=>m.type.startsWith('showcase.')) || (editorial && content.modules.find(m=>m.type==='carousel.small')) : null;
@@ -207,8 +208,9 @@ function compileStorefront(brief, value, recognition, profile) {
     if(new Set(modules.filter(m=>!m.type.startsWith('signboard.')).map(m=>m.narrative.chapter)).size<3)studioIssues.push('至少组织三个不同内容章节，不用重复标题和空白段延长。');
     if(!editorial&&new Set(assets.map(a=>a.imageForm)).size<2)studioIssues.push('至少使用两种适合任务的图像形式，区分导航、banner和商品浏览。');
     if(editorial){
-      const measured=require('./studio-layout.cjs').measureStudioModules(modules);
-      if(measured.height<studio.minPageHeight){
+      layoutAssessment=assessPageLength(modules,studio);
+      const measured={width:layoutAssessment.width,height:layoutAssessment.currentHeight,modules:layoutAssessment.modules};
+      if(studio.version<3 && measured.height<studio.minPageHeight){
         layoutFeedback={width:measured.width,currentHeight:measured.height,minHeight:studio.minPageHeight,
           missingHeight:Math.ceil(studio.minPageHeight-measured.height),remainingModules:studio.maxModules-modules.length,
           remainingImages:maxAssets-assets.length,modules:measured.modules,
@@ -238,6 +240,7 @@ function compileStorefront(brief, value, recognition, profile) {
         code: error.code, actualImages: assets.length, maxImages: maxAssets, reduceByAtLeast: Math.max(0, assets.length - maxAssets),
         ...(studioIssues.length ? {studioIssues} : {}),
         ...(layoutFeedback ? {layoutFeedback} : {}),
+        ...(layoutAssessment?.advisory ? {layoutAdvice:layoutAssessment} : {}),
         moduleCounts: modules.map(m => ({ type: m.type, chapter: m.narrative.chapter, images: m.props.assetIds.length })),
         ...(referenceIssues.length ? { referenceIssues } : {}),
         ...(copyIssues.length ? { copyIssues: copyIssues.map(issue => ({
@@ -258,7 +261,7 @@ function compileStorefront(brief, value, recognition, profile) {
     artDirection: { concept: brief.theme, narrative: content.narrative, anchors: ['共同摄影基准、图片内统一图文语言与白色平台背景'], focalAssetId: 'overview' },
     modules, assets, batches: studio ? require('./studio-batches.cjs').studioBatches(assets,aspectRatios,studio.maxBatches) : contentBatches(assets) };
   const validated = validatePlan(plan);
-  return { ...validated, tasks, content, signature: createHash('sha256').update(JSON.stringify({ plan: validated.plan, content })).digest('hex'),
+  return { ...validated, tasks, content, ...(layoutAssessment ? {layoutAssessment} : {}), signature: createHash('sha256').update(JSON.stringify({ plan: validated.plan, content })).digest('hex'),
     recommendation: { version: 4, method: 'ai-narrative-platform-slots', name: '可上传的章节叙事装修', reason: content.reason,
       lengthReason: `${validated.plan.modules.length}个原生模块（含必备招牌），${assets.length}张独立成品图片。`, tradeoff: '招牌必备且首位，模型选择非全屏招牌样式和正文叙事；程序按真实槽位合字、裁剪和组装。', decisions, brief } };
 }

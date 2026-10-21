@@ -61,7 +61,7 @@ const studioSchema = z.object({ version:z.union([z.literal(1),z.literal(2),z.lit
   pageLength:z.object({preferredMin:z.number().int().positive(),preferredMax:z.number().int().positive(),strategy:z.literal('content-led')}).strict().optional(),
   style: z.object({ id:z.string(),name:z.string(),colors:z.array(z.string()),description:z.string(),direction:z.string() }).strict(),
 }).strict().superRefine((studio,ctx)=>{
-  if(studio.version>=2 && !(studio.minPageHeight>=4800))ctx.addIssue({code:'custom',path:['minPageHeight'],message:'新版整店必须按原生组件高度达到4800px。'});
+  if(studio.version>=2 && !(studio.minPageHeight>=4800))ctx.addIssue({code:'custom',path:['minPageHeight'],message:'整店长度设计目标须至少为4800px；v3实际长度按内容自然收束。'});
 });
 function createStudio(mode, input = {}, {version=3} = {}) {
   if (!styles[mode]) throw Error('请选择有效的店铺品类。');

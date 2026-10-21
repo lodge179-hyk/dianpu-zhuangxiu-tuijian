@@ -1,5 +1,6 @@
 const { entries } = require('./catalog.cjs');
 const { measureStudioModules } = require('./studio-layout.cjs');
+const { pageLengthPolicy } = require('./studio-page-length.cjs');
 
 const types = Object.keys(entries).filter(type => type !== 'signboard.fullscreen');
 function imageCounts(type) {
@@ -53,7 +54,8 @@ function moduleSchemaFeedback(content, studio, evidence = []) {
   const summary = [...unknownModules.map(item => item.path + '：' + item.reason),
     ...slotIssues.map(item => item.path + '：' + item.reason), ...referenceIssues.map(item => item.path + '：' + item.reason)];
   if (modules.length < studio.minModules) summary.push(`只有${modules.length}个模块，须有${studio.minModules}至${studio.maxModules}个有内容的模块。`);
-  if (knownHeight < studio.minPageHeight) summary.push(unmeasured.length
+  const lengthPolicy = pageLengthPolicy(studio);
+  if (!lengthPolicy.advisory && knownHeight < studio.minPageHeight) summary.push(unmeasured.length
     ? `已能测量的部分仅${Math.round(knownHeight)}px，另有${unmeasured.length}个模块无法测量；完整方案必须达到${studio.minPageHeight}px，不能只修类型或字段。`
     : `完整方案仅${Math.round(knownHeight)}px，还需${Math.ceil(studio.minPageHeight-knownHeight)}px实际内容；轮播多帧不增加纵向高度。`);
   if (images > studio.maxAssets) summary.push(`图片合计${images}张，超过最多${studio.maxAssets}张。`);
@@ -61,9 +63,9 @@ function moduleSchemaFeedback(content, studio, evidence = []) {
     summary.push(`必须包含有效的${family}模块；不存在的组件不满足此要求。`);
   return { summary, unknownModules, slotIssues, referenceIssues, availableEvidence: evidence.map(({id,category})=>({id,category})), moduleCounts: modules,
     layoutReview: { knownHeight, heightComplete: unmeasured.length === 0, unmeasuredModules: unmeasured,
-      minimumFinalHeight: studio.minPageHeight, actualModules: modules.length,
+      ...lengthPolicy, minimumFinalHeight: lengthPolicy.advisory ? null : studio.minPageHeight, actualModules: modules.length,
       minModules: studio.minModules, maxModules: studio.maxModules, knownImages: images, imageCountComplete,
       maxImages: studio.maxAssets, requiredFamilies: studio.options.modules,
-      instruction: 'knownHeight仅统计规格有效的模块；未测量模块不能当作0高度或已经满足长度。修正类型及真实图数后重新核算整页，连同模块数量、必含类别和图片预算一起完成；不能只改type就结束。' } };
+      instruction: 'knownHeight仅统计规格有效的模块；未测量模块不能当作0高度或已经满足长度。修正类型及真实图数后重新核算整页，连同模块数量、必含类别和图片预算一起完成；不能只改type就结束。' + (lengthPolicy.advisory ? 'v3长度为建议，不能因为接近建议区间但少几十像素就填充无用内容或判为格式错误。' : '') } };
 }
 module.exports = { moduleTypeIssue, moduleSchemaFeedback };

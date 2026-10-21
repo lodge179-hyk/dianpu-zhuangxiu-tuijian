@@ -46,7 +46,7 @@ function validatePlan(input) {
     const selected=new Set(plan.studio.options.modules), actual=new Set(plan.modules.map(m=>m.type.split('.')[0]));
     if([...selected].some(f=>!actual.has(f))||(plan.studio.version===1&&[...actual].some(f=>!selected.has(f))))throw Error('方案模块与用户勾选不一致。');
     if(plan.assets.length>plan.studio.maxAssets||plan.batches.length>plan.studio.maxBatches||(plan.campaign?.collection.length||0)>plan.studio.maxAssets)throw Error('方案超出本次保存的素材或批次预算。');
-    if(plan.studio.version>=2&&require('./studio-layout.cjs').measureStudioModules(plan.modules).height<plan.studio.minPageHeight)throw Error('整店实际纵向长度未满足本次长篇要求。');
+    if(plan.studio.version>=2&&!require('./studio-page-length.cjs').pageLengthPolicy(plan.studio).advisory&&require('./studio-layout.cjs').measureStudioModules(plan.modules).height<plan.studio.minPageHeight)throw Error('整店实际纵向长度未满足本次长篇要求。');
     if(plan.assets.some(a=>!a.imageForm))throw Error('整店图片缺少表现形式。');
     if(plan.studio.options.preserveProducts && plan.assets.some(a=>a.direction?.role!=='atmosphere'&&!a.productReferences?.length))throw Error('保真方案缺少实际商品图引用。');
     if(!plan.studio.options.preserveProducts && plan.assets.some(a=>a.productReferences?.length))throw Error('创意模式不能携带保真商品附件。');

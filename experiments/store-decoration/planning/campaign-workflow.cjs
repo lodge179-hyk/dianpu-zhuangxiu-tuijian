@@ -324,6 +324,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
   const completeLayout = async revision => {
     const layoutRepair = layoutRepairContext(revision, profile);
     if (!layoutRepair) return null;
+    const advisory = profile.studio.version >= 3 && !!revision?.skeleton;
     let completed = null;
     const base = 'layout-repair';
     const repairSignature = createHash('sha256').update(JSON.stringify({
@@ -364,13 +365,16 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       }
     };
     const priorRepair = stages(run.folder, base)[0];
+    let matchingPrior = false;
     if (priorRepair) {
       try {
         const input = JSON.parse(fs.readFileSync(path.join(run.folder, priorRepair.name + '-input.json'), 'utf8'));
         const mergeFile = path.join(run.folder, priorRepair.name + '-merge.json');
         const merge = fs.existsSync(mergeFile) ? JSON.parse(fs.readFileSync(mergeFile, 'utf8')) : input;
-        if (input.repairSignature === repairSignature && merge.repairSignature === repairSignature)
+        if (input.repairSignature === repairSignature && merge.repairSignature === repairSignature) {
+          matchingPrior = true;
           completed = cachedStage(run.folder, base, value => applyRepair(value, merge.currentAdditions, merge.budgetOptions, priorRepair.name))?.value || null;
+        }
       } catch {}
     }
     const requestAdditions = async () => {
@@ -416,6 +420,28 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
           maxTokens: budgetInput ? 2000 : Math.min(24000, Math.max(6000, layoutRepair.remainingImages * 1800 + layoutRepair.remainingModules * 400)), fetcher });
       return applyRepair(result.value, currentAdditions, budgetOptions, stage.name);
     };
+    if (advisory) {
+      // A complete v3 design is usable before optional enrichment. Keep valid
+      // cached additions, but never turn a length preference into a failed job
+      // or repeatedly charge for an unsuccessful enrichment on continuation.
+      const better = candidate => candidate?.skeleton?.layoutAssessment.currentHeight > revision.skeleton.layoutAssessment.currentHeight ? candidate : revision;
+      const finish = (candidate, outcome, error) => {
+        const result = better(candidate);
+        writeJson(run.folder, 'layout-enrichment.json', { repairSignature, outcome,
+          baseHeight: revision.skeleton.layoutAssessment.currentHeight,
+          finalHeight: result.skeleton.layoutAssessment.currentHeight,
+          ...(error ? { reason: error.message } : {}), automaticRequestLimit: 1 });
+        return result;
+      };
+      if (matchingPrior) return finish(completed, completed ? 'reused-valid-additions' : 'kept-valid-plan');
+      let priorDecision;
+      try { priorDecision = JSON.parse(fs.readFileSync(path.join(run.folder, 'layout-enrichment.json'), 'utf8')); } catch {}
+      if (priorDecision?.repairSignature === repairSignature && priorDecision.outcome !== 'natural-ending') return revision;
+      if (!revision.skeleton.layoutAssessment.shouldEnrich) return finish(revision, 'natural-ending');
+      writeJson(run.folder, 'layout-enrichment.json', {repairSignature,outcome:'request-started',automaticRequestLimit:1});
+      try { return finish(await requestAdditions(), 'enrichment-reviewed'); }
+      catch (error) { return finish(null, 'kept-valid-plan', error); }
+    }
     if (!completed) {
       const correctingSaved = !!repairFailure?.previousInsertions?.length;
       try { completed = await requestAdditions(); }
@@ -433,6 +459,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
   const reconstruction = outlineRevisionInput(reviewDraft, profile);
   const review = () => call('design', {
     ...context, draftSignature,
+    ...(reviewDraft.skeleton?.layoutAssessment ? {layoutAdvice:reviewDraft.skeleton.layoutAssessment} : {}),
     ...(reconstruction || { draft: reviewDraft.creative, ...(reviewDraft.reviewContext || {
       pageOrder: reviewDraft.skeleton.plan.modules.map(m => ({ type: m.type, purpose: m.purpose, assetIds: m.props.assetIds, ...(m.story ? { story: m.story } : {}), ...(m.narrative ? { narrative: m.narrative } : {}) })),
       currentSlots: reviewDraft.skeleton.tasks.map(t => ({ id: t.id, aspect: t.aspect, display: t.display, safeArea: t.safeArea, designIds: t.visualPlan.designIds })),
@@ -450,6 +477,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       if (!reviewed) throw error;
     }
   }
+  if (profile.studio?.version >= 3 && reviewed.skeleton) reviewed = await completeLayout(reviewed) || reviewed;
 
   const { creative, skeleton } = reviewed;
   let plan = applyDesign(skeleton.plan, {
@@ -473,6 +501,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
   writeJson(run.folder, 'creative-final.json', creative);
   saveCreative(reviewed);
   run.state.reviewSummary = creative.revisionSummary;
+  if (skeleton.layoutAssessment) run.state.layoutAssessment = skeleton.layoutAssessment;
   run.state.plan = plan;
   run.state.recommendation = { ...skeleton.recommendation, name: usesNarrativePage(profile) ? '章节叙事与视觉一致性驱动的整页创作' : '经营方向与视觉案例驱动的整页创作', sources: [] };
   save(run.folder, run.state);
