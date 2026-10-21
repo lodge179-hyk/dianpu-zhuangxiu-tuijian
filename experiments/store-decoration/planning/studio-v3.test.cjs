@@ -252,6 +252,8 @@ test('duplicate additions report every location and offer deletion only when rea
  const context={componentOptions:[{type:'poster.single'}],remainingModules:10,remainingImages:10,minimumFinalHeight:baseHeight+100};
  let problem;try{applyLayoutRepair(creative,context,additions);}catch(error){problem=error;}
  assert.equal(problem.repairFeedback.duplicateVisuals.length,2);
+ assert.equal(problem.code,'STUDIO_LAYOUT_REPAIR');
+ assert.equal(problem.repairCandidate.content.modules.length,creative.content.modules.length+3);
  assert.deepEqual(problem.repairFeedback.duplicateVisuals.map(i=>i.path),['insertions.0.modules.1.visuals.0','insertions.0.modules.2.visuals.0']);
  const option=problem.repairFeedback.duplicateRemovalOption;assert.ok(option);
  assert.equal(additions.insertions[0].modules.length,3);
@@ -262,4 +264,57 @@ test('duplicate additions report every location and offer deletion only when rea
  assert.throws(()=>applyLayoutRepair(creative,{...context,minimumFinalHeight:100000},additions),error=>{
    assert.equal(error.repairFeedback.duplicateRemovalOption,undefined);return true;
  });
+});
+
+test('duplicate screening preserves distinct image forms, camera choices and treatments',()=>{
+ const {applyLayoutRepair}=require('./studio-layout-repair.cjs');
+ const creative=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const context={componentOptions:[{type:'poster.single'}],remainingModules:10,remainingImages:10,minimumFinalHeight:4800};
+ for(const change of [v=>v.imageForm='line-art',v=>v.visualPlan.camera='top-down',
+   v=>v.visualPlan.treatment='human-use']){
+  const added=structuredClone(creative.content.modules[1]);change(added.visuals[0]);
+  assert.doesNotThrow(()=>applyLayoutRepair(creative,context,{insertions:[{afterModuleIndex:1,modules:[added]}]}));
+ }
+ const added=structuredClone(creative.content.modules[1]);added.visuals[0].caption='仅改名字';added.visuals[0].visualPlan.difference='仅改说明';
+ added.visuals[0].visualPlan.visualReference={id:'studio-banner-editorial'};
+ assert.throws(()=>applyLayoutRepair(creative,context,{insertions:[{afterModuleIndex:1,modules:[added]}]}),/重复/);
+});
+
+test('invalid native slot counts are reported with duplicates without a renderer crash',()=>{
+ const {applyLayoutRepair}=require('./studio-layout-repair.cjs');
+ const creative=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const context={componentOptions:[{type:'poster.single'},{type:'showcase.three'}],remainingModules:10,remainingImages:10,minimumFinalHeight:4800};
+ const added=structuredClone(creative.content.modules[1]);added.visuals=Array.from({length:3},()=>structuredClone(added.visuals[0]));
+ assert.throws(()=>applyLayoutRepair(creative,context,{insertions:[{afterModuleIndex:1,modules:[added]}]}),error=>{
+  assert.equal(error.code,'STUDIO_LAYOUT_REPAIR');assert.equal(error.repairFeedback.duplicateVisuals.length,3);
+  assert.match(error.repairFeedback.issues[0].reason,/只允许1张.*当前3张/);
+  assert.equal(error.repairFeedback.duplicateRemovalOption,undefined);return true;
+ });
+ added.type='showcase.three';added.visuals=Array.from({length:4},(_,i)=>({...structuredClone(added.visuals[0]),subject:'新画面'+i}));
+ assert.throws(()=>applyLayoutRepair(creative,context,{insertions:[{afterModuleIndex:1,modules:[added]}]}),error=>{
+  assert.equal(error.repairFeedback.duplicateVisuals.length,0);assert.match(error.message,/只允许3\/6\/9张.*当前4张/);return true;
+ });
+});
+
+test('repair targets locate duplicate pictures and new text beside an existing text module',()=>{
+ const {layoutRevisionTargets}=require('./studio-layout-repair.cjs');
+ const context={existingModules:[{index:0,type:'poster.single'},{index:1,type:'text.multiline'}]};
+ const additions=[{afterModuleIndex:0,modules:[{type:'poster.single'},{type:'text.link'}]}];
+ const result=layoutRevisionTargets(context,additions,{duplicateVisuals:[{path:'insertions.0.modules.0.visuals.0',duplicates:'content.modules.0.visuals.0'}],
+  issues:[{path:'insertions.0.modules.0.visuals',reason:'只允许1张'}],requiredChanges:{studioIssues:['不要连续添加原生文字模块凑长度。']}});
+ assert.deepEqual(result.map(({insertionIndex,moduleIndex})=>[insertionIndex,moduleIndex]),[[0,0],[0,1]]);
+ assert.equal(result[0].reasons.length,2);assert.match(result[1].reasons[0],/连续/);
+ assert.deepEqual(layoutRevisionTargets(context,additions,{}),[]);
+});
+
+test('v3 allows consecutive substantive text while retaining text and real-height validation',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const value=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1]),['text.multiline',0],['text.link',0]]);
+ value.content.modules.at(-2).text='按使用场景选择合适的搭配。';value.content.modules.at(-1).text='继续了解店铺的其他系列。';
+ const result=compileCreative(value,recognition,profile);
+ assert.equal(result.skeleton.plan.modules.at(-2).props.text,value.content.modules.at(-2).text);
+ assert.equal(result.skeleton.plan.modules.at(-1).props.text,value.content.modules.at(-1).text);
+ const short=structuredClone(value);short.content.modules.filter(m=>m.type==='poster.single').forEach(m=>m.type='carousel.small');
+ assert.throws(()=>compileCreative(short,recognition,profile),/少于4800/);
+ value.content.modules.at(-1).text='';assert.throws(()=>compileCreative(value,recognition,profile),/text/);
 });

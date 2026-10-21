@@ -15,7 +15,7 @@ const { stages, nextStage, cachedStage } = require('./stage-cache.cjs');
 const { referenceRepairTargets, applyReferenceRepair, referenceRepairPrompt } = require('./studio-reference-repair.cjs');
 const { outlineRevisionInput } = require('./studio-outline-revision.cjs');
 const { layoutRepairContext, applyLayoutRepair, normalizeLayoutResponse, reviseLayoutAdditions,
-  layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt } = require('./studio-layout-repair.cjs');
+  layoutRevisionTargets, layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt } = require('./studio-layout-repair.cjs');
 
 const creativeSchema = z.object({
   concept: z.string().trim().min(1).max(100), reason: z.string().trim().min(1).max(300),
@@ -312,7 +312,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       version: layoutRepair.version, creativeSignature: signatureForDraft(revision.creative),
     })).digest('hex');
     let repairFailure;
-    const applyRepair = (response, currentAdditions, budgetOptions) => {
+    const applyRepair = (response, currentAdditions, budgetOptions, auditName = base) => {
       let additions = response;
       try {
         if (budgetOptions?.length) additions = applyLayoutBudgetChoice(currentAdditions, budgetOptions, response);
@@ -320,12 +320,28 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
         return parse(applyLayoutRepair(revision.creative, layoutRepair, additions), 'design');
       }
       catch (error) {
+        // Duplicate detection must not hide length, adjacency or schema errors.
+        // Compile only for diagnostics; even a valid candidate still fails the
+        // duplicate check and can never become the published result.
+        let candidateError;
+        if (error.repairCandidate) {
+          try { parse(error.repairCandidate, 'design'); }
+          catch (failure) { candidateError = failure; }
+        }
         repairFailure = { error: error.message, ...(error.schemaIssues ? { schemaIssues: error.schemaIssues } : {}),
           ...(error.repairFeedback ? { ...error.repairFeedback } : {}),
           ...((Array.isArray(additions?.insertions) || currentAdditions) ? {
             previousInsertions: normalizeLayoutResponse({ insertions: additions?.insertions || currentAdditions }, layoutRepair).insertions,
           } : {}),
           ...(error.creativeDraft?.reviewContext?.requiredChanges ? { requiredChanges: error.creativeDraft.reviewContext.requiredChanges } : {}) };
+        if (candidateError) {
+          repairFailure.mergedPageError = candidateError.message;
+          if (candidateError.schemaIssues) repairFailure.schemaIssues = candidateError.schemaIssues;
+          if (candidateError.creativeDraft?.reviewContext?.requiredChanges)
+            repairFailure.requiredChanges = candidateError.creativeDraft.reviewContext.requiredChanges;
+          error.message += ' 合并页面同时需要修正：' + candidateError.message;
+        }
+        writeJson(run.folder, auditName + '-feedback.json', repairFailure);
         throw error;
       }
     };
@@ -336,10 +352,10 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
         const mergeFile = path.join(run.folder, priorRepair.name + '-merge.json');
         const merge = fs.existsSync(mergeFile) ? JSON.parse(fs.readFileSync(mergeFile, 'utf8')) : input;
         if (input.repairSignature === repairSignature && merge.repairSignature === repairSignature)
-          completed = cachedStage(run.folder, base, value => applyRepair(value, merge.currentAdditions, merge.budgetOptions))?.value || null;
+          completed = cachedStage(run.folder, base, value => applyRepair(value, merge.currentAdditions, merge.budgetOptions, priorRepair.name))?.value || null;
       } catch {}
     }
-    if (!completed) {
+    const requestAdditions = async () => {
       setStage(run, 'designing', '正在补充章节内容，完善整页浏览层次', save);
       const stage = nextStage(run.folder, base);
       run.state.planningRequestAttempts++; save(run.folder, run.state);
@@ -359,6 +375,14 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
         ...(budgetOptions.length ? { budgetOptions } : {}),
         ...(validationFeedback ? { validationFeedback } : {}),
       };
+      if (currentAdditions) {
+        // Repair explicit saved designs, not another visual interpretation of
+        // seven reference images. Keep product originals when fidelity is on.
+        input.repairTargets = layoutRevisionTargets(layoutRepair, currentAdditions, validationFeedback);
+        input.existingModules = existingModules.map(({ visuals, ...module }) => ({ ...module, images: visuals.length }));
+        input.productAttachments = productAttachments.map(({ data, ...item }, index) => ({ ...item, attachment: index + 1 }));
+        input.attachmentRoles = '本轮修订使用已保存设计与参考说明；如附图，仅为需要保真的用户原商品。';
+      }
       // Save the complete merge context for exact replay, but send only the
       // content decision when dimensions and budgets already have valid choices.
       const budgetInput = budgetOptions.length ? {
@@ -369,9 +393,20 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
       } : null;
       if (budgetInput) writeJson(run.folder, stage.name + '-merge.json', { repairSignature, currentAdditions, budgetOptions });
       const result = await askJson(run.folder, stage.name, budgetInput ? layoutBudgetPrompt : currentAdditions ? layoutRevisionPrompt : layoutRepairPrompt,
-        budgetInput || input, { images: budgetInput ? [] : [...visual.images, ...productAttachments.map(i => i.data)], jsonMode: false,
+        budgetInput || input, { images: budgetInput ? [] : [...(currentAdditions ? [] : visual.images), ...productAttachments.map(i => i.data)], jsonMode: false,
           maxTokens: budgetInput ? 2000 : Math.min(24000, Math.max(6000, layoutRepair.remainingImages * 1800 + layoutRepair.remainingModules * 400)), fetcher });
-      completed = applyRepair(result.value, currentAdditions, budgetOptions);
+      return applyRepair(result.value, currentAdditions, budgetOptions, stage.name);
+    };
+    if (!completed) {
+      const correctingSaved = !!repairFailure?.previousInsertions?.length;
+      try { completed = await requestAdditions(); }
+      catch (error) {
+        // One focused correction for a newly returned duplicate proposal. A
+        // saved failure already enters that correction directly. Never retry a
+        // transport failure or start an unbounded planning/image request loop.
+        if (correctingSaved || !repairFailure?.duplicateVisuals?.length) throw error;
+        completed = await requestAdditions();
+      }
     }
     return completed;
   };
@@ -391,7 +426,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
     try { reviewed = await review(); }
     catch (error) {
       // Only an otherwise valid, under-height page with enough capacity qualifies.
-      // Invalid additions propagate immediately: no repair loop or full rewrite.
+      // Additions stay local; duplicate proposals get at most one correction.
       reviewed = await completeLayout(error.creativeDraft);
       if (!reviewed) throw error;
     }

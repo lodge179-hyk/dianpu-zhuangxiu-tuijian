@@ -765,6 +765,67 @@ for(const failFirst of [false,true])test(`layout continuation uses one focused r
   const relative=path.relative(os.tmpdir(),dir);assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative));fs.rmSync(dir,{recursive:true,force:true});
  }
 });
+for(const outcome of ['success','duplicate','transport'])test(`duplicate additions receive combined diagnostics and one bounded correction (${outcome})`,async()=>{
+ const {planCampaign}=require('./campaign-workflow.cjs');
+ const {profile,value,context}=shortEditorialFixture();profile.studio.version=3;
+ const duplicate=layoutInsertions(value,context,{short:true});
+ duplicate.insertions[0].modules[0].visuals=[structuredClone(value.content.modules[1].visuals[0])];
+ const valid=layoutInsertions(value,context);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-duplicate-repair-')),previous=process.env.DASHSCOPE_API_KEY;let calls=0,allowResume=false;
+ process.env.DASHSCOPE_API_KEY='offline-placeholder';
+ try{
+  const inputs=[];for(let i=1;i<=4;i++){const file=`input-${i}.jpg`;await sharp({create:{width:100,height:100,channels:3,background:'#eee'}}).jpeg().toFile(path.join(dir,file));inputs.push({file});}
+  const run={folder:dir,state:{inputs,recognition:{...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'完整包型'}],freedom:'背景构图',avoid:'不换商品'}},planningRequestAttempts:1,imageGenerationCallsByThisTool:0}};
+  const save=(folder,state)=>fs.writeFileSync(path.join(folder,'state.json'),JSON.stringify(state));
+  const options={reuse:false,setStage:()=>{},fetcher:async(_url,init)=>{
+   calls++;assert.ok(calls<=(allowResume?5:4),'correction must stop after one request');
+   const input=JSON.parse(JSON.parse(init.body).input.messages[1].content[0].text);
+   let response=value;
+   if(calls===3)response=duplicate;
+   if(calls===4){
+    assert.equal(input.validationFeedback.duplicateVisuals.length,1);
+    assert.deepEqual(input.repairTargets.map(t=>[t.insertionIndex,t.moduleIndex]),[[0,0]]);
+    assert.ok(input.existingModules.every(m=>m.visuals===undefined&&Number.isInteger(m.images)));
+    assert.ok(input.validationFeedback.requiredChanges.layoutFeedback.missingHeight>0);
+    assert.equal(input.validationFeedback.requiredChanges.layoutFeedback.currentHeight,
+     require('./studio-layout.cjs').measureStudioModules([...value.content.modules,...duplicate.insertions[0].modules]).height);
+    assert.ok(fs.existsSync(path.join(dir,'layout-repair-feedback.json')));
+    assert.equal(run.state.plan,undefined);
+    if(outcome==='transport')throw Error('offline transport interruption');
+    response={edits:[{insertionIndex:0,moduleIndex:0,modules:outcome==='success'?valid.insertions[0].modules:duplicate.insertions[0].modules}]};
+    // A changed but still duplicated description must not earn another retry.
+    if(outcome==='duplicate')response.edits[0].modules[0].message+=' 修订';
+   }
+   if(calls===5){
+    assert.ok(input.currentAdditions);assert.equal(input.validationFeedback.duplicateVisuals.length,1);
+    assert.ok(input.validationFeedback.requiredChanges.layoutFeedback.missingHeight>0);
+    response={edits:[{insertionIndex:0,moduleIndex:0,modules:valid.insertions[0].modules}]};
+   }
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(response)}]},finish_reason:'stop'}]}}),{status:200});
+  }};
+  if(outcome==='success'){
+   await planCampaign(run,profile,save,options);
+   assert.ok(run.state.plan);assert.ok(require('./studio-layout.cjs').measureStudioModules(run.state.plan.modules).height>=4800);
+   const final=JSON.parse(fs.readFileSync(path.join(dir,'creative-final.json')));
+   assert.deepEqual(final.content.modules.slice(0,8),compileCreative(value,recognition,profile,{draft:true}).creative.content.modules.slice(0,8));
+   await planCampaign(run,profile,save,{...options,reuse:true});
+  }else{
+   await assert.rejects(()=>planCampaign(run,profile,save,options),outcome==='duplicate'?/重复/:/未完整取得/);
+   assert.equal(run.state.plan,undefined);assert.ok(!fs.existsSync(path.join(dir,'creative-final.json')));
+  }
+  assert.equal(calls,4);assert.equal(run.state.imageGenerationCallsByThisTool,0);
+  assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(value));
+  if(outcome==='duplicate'){
+   allowResume=true;await planCampaign(run,profile,save,{...options,reuse:true});
+   assert.ok(run.state.plan);assert.equal(calls,5);
+   await planCampaign(run,profile,save,{...options,reuse:true});assert.equal(calls,5);
+  }
+ }finally{
+  if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;
+  const relative=path.relative(os.tmpdir(),dir);assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative));fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('six/nine-item showcase aliases preserve every image in the supported three-column variant',()=>{
  const {normalizeLayoutResponse,applyLayoutRepair}=require('./studio-layout-repair.cjs');
  const {value,draft,context}=shortEditorialFixture();

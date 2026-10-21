@@ -216,7 +216,10 @@ function compileStorefront(brief, value, recognition, profile) {
         studioIssues.push(`按原生组件计算整页高${Math.round(measured.height)}px，少于${studio.minPageHeight}px，还差${layoutFeedback.missingHeight}px。请增加有实际内容的纵向模块；剩余预算${layoutFeedback.remainingModules}个模块、${layoutFeedback.remainingImages}张图片，不靠横向图数、空白或拉伸凑长。`);
       }
     }
-    for(let i=1;i<modules.length;i++)if(modules[i].type.startsWith('text.')&&modules[i-1].type.startsWith('text.'))studioIssues.push('不要连续添加原生文字模块凑长度。');
+    // Adjacent descriptions can be legitimate (e.g. dining guidance followed
+    // by shop information). In v3 this is editorial advice, not a broken
+    // component. Content, real height and budget checks remain authoritative.
+    if(studio.version<3)for(let i=1;i<modules.length;i++)if(modules[i].type.startsWith('text.')&&modules[i-1].type.startsWith('text.'))studioIssues.push('不要连续添加原生文字模块凑长度。');
   }
   if (assets.length > maxAssets || copyIssues.length || referenceIssues.length || studioIssues.length) {
     const overBudget = assets.length > maxAssets;

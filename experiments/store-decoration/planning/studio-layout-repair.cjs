@@ -89,6 +89,33 @@ function reviseLayoutAdditions(previousInsertions, response) {
   return { insertions };
 }
 
+function layoutRevisionTargets(context, insertions, feedback) {
+  const targets = new Map();
+  const add = (i, j, reason) => {
+    if (!insertions?.[i]?.modules?.[j]) return;
+    const key = `${i}:${j}`, target = targets.get(key) || { insertionIndex: i, moduleIndex: j, reasons: [] };
+    if (!target.reasons.includes(reason)) target.reasons.push(reason);
+    targets.set(key, target);
+  };
+  for (const duplicate of feedback?.duplicateVisuals || []) {
+    const match = /^insertions\.(\d+)\.modules\.(\d+)\./.exec(duplicate.path);
+    if (match) add(Number(match[1]), Number(match[2]), `画面重复${duplicate.duplicates}；更改type、标题或说明不能修复原样沿用的构图。`);
+  }
+  for (const issue of feedback?.issues || []) {
+    const match = /^insertions\.(\d+)\.modules\.(\d+)(?:\.|$)/.exec(issue.path);
+    if (match) add(Number(match[1]), Number(match[2]), issue.reason);
+  }
+  const rows = context.existingModules.flatMap(m => [{ type: m.type }, ...insertions.flatMap((p, i) =>
+    p.afterModuleIndex === m.index ? p.modules.map((module, j) => ({ type: module.type, i, j })) : [])]);
+  rows.forEach((row, index) => {
+    if (!feedback?.requiredChanges?.studioIssues?.some(issue => issue.includes('连续添加原生文字'))) return;
+    if (row.i === undefined || !row.type.startsWith('text.')) return;
+    if ([rows[index - 1], rows[index + 1]].some(neighbor => neighbor?.type.startsWith('text.')))
+      add(row.i, row.j, '本新增文字模块与相邻文字模块连续。调整这一新增位置的内容，并核算调整后的整页高度；原有模块保留。');
+  });
+  return [...targets.values()];
+}
+
 // Offer only geometrically feasible reductions. The model still chooses the
 // module and retained images; the program never ranks or discards creative work.
 function layoutBudgetOptions(context, previousInsertions) {
@@ -173,10 +200,18 @@ function applyLayoutRepair(creative, context, response) {
       maxModules: context.remainingModules, maxImages: context.remainingImages, moduleUsage };
     throw error;
   }
+  const slotIssues = moduleUsage.flatMap(m => {
+    const entry = entries[m.type];
+    const counts = Array.from({ length: entry.max - entry.min + 1 }, (_, i) => entry.min + i)
+      .filter(n => entry.type !== 'showcase.three' || n % 3 === 0);
+    return counts.includes(m.images) ? [] : [{ path: m.path + '.visuals',
+      reason: `${m.type}只允许${counts.join('/')}张独立图片，当前${m.images}张。请选择可容纳全部画面的真实组件，或拆为多个合法模块；仅改type不会改变图片数量。` }];
+  });
   const anchors = new Map();
   const fingerprint = v => JSON.stringify([v?.subject, v?.visualPlan?.picture ?? v?.visualPlan?.description,
     Array.isArray(v?.visualPlan?.designIds) ? [...v.visualPlan.designIds].sort() : v?.visualPlan?.designIds,
-    v?.copy?.heading || '', v?.copy?.body || '']);
+    v?.copy?.heading || '', v?.copy?.body || '', v?.imageForm,
+    v?.visualPlan?.camera, v?.visualPlan?.treatment]);
   const pictures = new Map(creative.content.modules.flatMap((m, i) => m.visuals.map((v, j) => [fingerprint(v), `content.modules.${i}.visuals.${j}`])));
   const duplicates = [], redundantModules = [];
   for (const [insertionIndex, insertion] of parsed.data.insertions.entries()) {
@@ -194,21 +229,30 @@ function applyLayoutRepair(creative, context, response) {
     }
     anchors.set(insertion.afterModuleIndex, insertion.modules);
   }
-  if (duplicates.length) {
+  const repaired = structuredClone(creative);
+  repaired.content.modules = creative.content.modules.flatMap((m, i) => [structuredClone(m), ...structuredClone(anchors.get(i) || [])]);
+  delete repaired.revisionSummary;
+  if (duplicates.length || slotIssues.length) {
     const withoutRepeats = parsed.data.insertions.flatMap((p, i) => p.modules.filter((m, j) =>
       !redundantModules.some(edit => edit.insertionIndex === i && edit.moduleIndex === j)));
-    const finalHeight = measureStudioModules([...creative.content.modules, ...withoutRepeats]).height;
-    const error = Error(`新增画面有${duplicates.length}处重复已有或同次新增内容，不能复制旧画面凑长度。重复位置已逐项保存；可删除重复模块或设计有新增信息的画面。`);
-    error.repairFeedback = { duplicateVisuals: duplicates,
-      ...(redundantModules.length && withoutRepeats.length && finalHeight >= context.minimumFinalHeight
+    // An invalid slot count cannot be measured by the native renderer. Report
+    // it together with duplicates instead of letting a geometry exception hide
+    // the useful correction context (e.g. poster.single with three visuals).
+    const finalHeight = slotIssues.length ? null : measureStudioModules([...creative.content.modules, ...withoutRepeats]).height;
+    const error = Error([
+      duplicates.length ? `新增画面有${duplicates.length}处重复已有或同次新增内容，不能复制旧画面凑长度。重复位置已逐项保存；可删除重复模块或设计有新增信息的画面。` : '',
+      ...slotIssues.map(issue => `${issue.path}：${issue.reason}`),
+    ].filter(Boolean).join(' '));
+    error.code = 'STUDIO_LAYOUT_REPAIR';
+    // Diagnostic only: let the caller collect the merged page's other failures
+    // before asking for one correction. This candidate must never be published.
+    error.repairCandidate = repaired;
+    error.repairFeedback = { duplicateVisuals: duplicates, ...(slotIssues.length ? { issues: slotIssues } : {}),
+      ...(finalHeight !== null && redundantModules.length && withoutRepeats.length && finalHeight >= context.minimumFinalHeight
         ? { duplicateRemovalOption: { edits: redundantModules, finalHeight,
           instruction: '此删除组合已核算仍达到最低整页高度，且其他新增模块与原页面保持不变。由你选择采用这些edits，或重新设计重复内容；程序不会自行删除。' } } : {}) };
     throw error;
   }
-  const repaired = structuredClone(creative);
-  repaired.content.modules = creative.content.modules.flatMap((m, i) => [structuredClone(m), ...structuredClone(anchors.get(i) || [])]);
-  // Do not carry forward a model's old, unrelated "all fixed" claim.
-  delete repaired.revisionSummary;
   // The caller must run the entire compiler after merging: module slots,
   // product identity, references, copy, total native height and batch budget.
   return repaired;
@@ -230,7 +274,10 @@ const layoutRepairPrompt = [
 const layoutRevisionPrompt = [
   '当前不是重新创作整页，而是编辑上一次未通过检查的新增模块。原店铺页面已经固定；currentAdditions是尚未合并的新增方案。你只返回需要改变的模块，其他新增模块由程序保留。只输出实际JSON。',
   '先看validationFeedback中的实际超额、字段错误或高度缺口，再结合layout和componentOptions完成有效修改。尤其actualImages是所有新增模块合计，maxImages是全套新增额度；改完后合计必须不超额且补足minimumAddedHeight。不能原样返回失败方案，也不能只写解释或修改摘要。',
-  'duplicateVisuals逐项指出重复的新画面及其原位置，必须删除或重新设计这些内容。如果提供duplicateRemovalOption，表示删掉这些完整重复模块后仍有足够实际高度；可以直接选择它的edits，不需要重写其他模块，也可提出更有价值的新内容。只补camera等字段不会改变重复的画面。',
+  'repairTargets已把问题定位到currentAdditions中的准确模块。逐项处理全部reasons，而不是只改第一项或只改组件类型；edits必须包含解决这些问题所需的实际内容变化。此次是已有方案的文字修订，参考像素不重复附上；已有商品、构图、风格和参考编号均在保存内容中，继续使用或重新设计。相邻文字模块应按实际用途判断：内容不同的用餐建议和店铺介绍可以相邻，不为形式强行加图；无意义堆叠、空白和重复仍须避免。',
+  'duplicateVisuals逐项指出重复的新画面及其原位置，必须删除或重新设计这些内容。如果提供duplicateRemovalOption，表示删掉这些完整重复模块后仍有足够实际高度；可以直接选择它的edits，不需要重写其他模块，也可提出更有价值的新内容。不同商品视角、图像形式和场景可以成立，但应在picture中说明新增信息，不靠改标题或difference掩盖重复。',
+  'validationFeedback.requiredChanges是合并本次新增方案后检查到的其他问题，须与重复画面一起修正。layoutFeedback.currentHeight/missingHeight已包含currentAdditions，不是原页面高度；原layout.minimumAddedHeight是全部新增内容须贡献的高度，替换时不能把两者相加。moduleCounts/layoutFeedback.modules按合并页面顺序列出，真正编辑位置仍用currentAdditions的两个index。尤其检查插入点两侧是否连成文字模块。可在某个新增位置的modules中补充多个有用模块，但保持其他新增内容和旧页面不变。',
+  '每个模块必须符合componentOptions.variants的图数。poster.single只能放1张；要保留3张独立大画面，应返回3个各含1张的poster.single模块，不能把三帧轮播仅改type就称为单图海报。拆分时重新安排章节说明，重复画面仍须另作设计或删除。只允许程序按有效组件核算高度，不能把不合法的多图模块当作补长。',
   '输出{edits:[{insertionIndex,moduleIndex,modules:[完整替换模块]}]}。两个index都是currentAdditions中的零起始位置；每个位置只编辑一次。modules可为一个或多个完整模块，也可为空以删除该新增模块。未列出的模块原样保留。不能改原页面、款式定义或风格，不添加新的顶层字段。',
   '如果三列橱窗的6张图超出剩余额度，可以由你选择其中最有价值的3张并重排，type仍为showcase.three；不要改成5张，因为原生三列橱窗仅接受3/6/9张。也可自主修改其他新增模块或组合，只要满足合计图数与真实高度。滑动图数增加不增加纵向高度；禁止拉伸、空白或重复内容凑长。',
   '完整模块格式为{type,chapter,message,transition,text?,visuals}，visual={subject,caption,imageForm,evidenceIds,copy,visualPlan}。沿用currentAdditions中已正确的字段与构图，仅修改有必要的部分；更改图数时同步调整章节文案与模块规格。visualPlan.designIds只引用collection既有款式，不创造未定义的变体；evidenceIds只用对应product-*，案例ID只在visualReference.id。纯图形横幅可无商品引用。',
@@ -245,4 +292,4 @@ const layoutBudgetPrompt = [
 ].join('\n\n');
 
 module.exports = { layoutRepairContext, applyLayoutRepair, normalizeLayoutResponse, reviseLayoutAdditions,
-  layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt };
+  layoutRevisionTargets, layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt };
