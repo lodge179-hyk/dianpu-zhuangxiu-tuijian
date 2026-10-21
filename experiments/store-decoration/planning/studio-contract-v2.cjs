@@ -34,6 +34,8 @@ function studioEditorialPrompt(profile,{review=false}={}){
   '参考选择以id为准，borrow/avoid是可省略的补充说明，各至多120字。未填或空白时，同一案例继承整套已有说明；不同案例使用已提供的focus和通用边界：只借视觉表现，不复制案例商品、品牌、文字或平台控件。若要特别借鉴或避开某个构图元素，应明确写出，程序保留你的非空说明。不要为重复填写辅助字段改动已完成的画面。',
   '【三种编号不可混用】evidenceIds只能引用输入evidence中的product-*经营/商品资料；visualPlan.designIds只能引用collection中的design-*入画款式；视觉案例编号只放reference.id或visualPlan.visualReference.id，不放入evidenceIds。按所选款式对应品类确定经营资料，保真开启时按sourceEvidenceId确定原商品；编号的数字不必相同。不用参考图中的商品作为本店经营依据。',
   '【一格一图】每个visual只对应一个平台图片槽位。例如navigation.five必须有5个visual，分别提供5张独立入口图、各自的caption和构图描述；一张画了5个图标的合图仍只算1张，不能代替5个槽位。其他导航、海报、橱窗同样按目录要求提供真实图数。导航名称放caption，圆形图中copy不写文字。招牌下方36%留给平台身份信息，有设计文案时copy.placement必须为top，picture同步安排顶部排字。',
+  '【导航与经营品类数量不同】平台仅有navigation.four和navigation.five，不存在navigation.three、navigation.six或自动列数。三种经营品类不等于只能有三个入口；可依照已知商品的空间、用途、系列安排四或五个真实且有区别的入口，各图仍引用已有商品资料，不创造虚假经营品类、不用空图或“更多”占位，也不能凭空增加“定制”等服务承诺。用户必含导航时须据真实经营范围重组入口；未必含且无合适内容时可以不用导航。requiredChanges.componentFeedback会给出非法类型、合法选项及已能测量的高度，修正时连同其他交付约束一次完成。',
+  '若有repairChecklist，它汇总当前稿件的字段、模块、引用、数量和长度问题，必须全部解决。不要只改第一条，再原样返回其余未完成内容。evidence编号集合以availableEvidence为准；第四个导航图不表示存在product-4。treatment只用environment/human-use/still-life/texture/graphic，graphic-collage属于imageForm，图形拼贴的treatment用graphic。',
   `商品画面必须有evidenceIds及designIds。无商品的招牌背景和纯图形/抽象纹理${s.version>=3?'海报或轮播':'章节短banner'}可两组都为空（用treatment=graphic或texture）：只能表示主题和视觉关系，不能借空引用编造商品或卖点，picture仍需是完整原创设计。导航及橱窗必须有商品引用，不能用图形占位。图形画面仍计入素材与模块预算。招牌下方36%是原生身份区，设计文字只放上方。返回前核对真实图数、必含模块、纵向高度、商品身份和所有文案，不输出占位数据。`,
  ].filter(Boolean).join('\n\n');
 }

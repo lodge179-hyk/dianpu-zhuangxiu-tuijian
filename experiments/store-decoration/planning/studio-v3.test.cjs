@@ -318,3 +318,88 @@ test('v3 allows consecutive substantive text while retaining text and real-heigh
  assert.throws(()=>compileCreative(short,recognition,profile),/少于4800/);
  value.content.modules.at(-1).text='';assert.throws(()=>compileCreative(value,recognition,profile),/text/);
 });
+
+test('unknown module feedback names the real alternatives and keeps partial height explicit',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard','navigation']});
+ const value=page([['signboard.minimal',0],['navigation.three',3],['poster.hero',1],...Array(10).fill(['poster.single',1])]);
+ value.content.modules[2].visuals[0].evidenceIds=['product-99'];
+ const before=JSON.stringify(value),draft=compileCreative(value,recognition,profile,{draft:true});
+ const feedback=draft.reviewContext.requiredChanges.componentFeedback;
+ assert.equal(feedback.unknownModules.length,2);
+ assert.equal(feedback.referenceIssues.length,1);assert.match(feedback.referenceIssues[0].reason,/product-99/);
+ assert.ok(feedback.summary.some(s=>s.includes('product-99')));assert.deepEqual(feedback.availableEvidence.map(e=>e.id),['product-1']);
+ assert.deepEqual(feedback.unknownModules[0].alternatives,[{type:'navigation.four',imageCounts:[4]},{type:'navigation.five',imageCounts:[5]}]);
+ assert.match(draft.reviewContext.requiredChanges.schemaIssues[0].reason,/navigation\.three.*navigation\.four.*navigation\.five/);
+ assert.equal(feedback.layoutReview.heightComplete,false);assert.deepEqual(feedback.layoutReview.unmeasuredModules,[1,2]);
+ assert.equal(feedback.layoutReview.knownHeight,require('./studio-layout.cjs').measureStudioModules(value.content.modules.filter((m,i)=>![1,2].includes(i))).height);
+ assert.equal(draft.skeleton,undefined);assert.equal(JSON.stringify(value),before);
+ assert.throws(()=>compileCreative(value,recognition,profile),error=>{assert.doesNotMatch(error.message,/Invalid input/);return true;});
+ for(const type of ['navigation.six','showcase.six','signboard.fullscreen',null,undefined]){
+  const bad=structuredClone(value);bad.content.modules[1].type=type;
+  assert.throws(()=>compileCreative(bad,recognition,profile),error=>{
+   const issue=error.creativeDraft?.reviewContext.requiredChanges.componentFeedback?.unknownModules[0];
+   if(type!==null&&type!==undefined)assert.ok(issue);
+   assert.doesNotMatch(error.message,/Invalid input/);return true;
+  });
+ }
+});
+
+test('saved unknown navigation is redesigned once using explicit feedback then reuses the valid cache',async t=>{
+ const {planCampaign}=require('./campaign-workflow.cjs'),{createHash}=require('crypto');
+ const profile=createVisualProfile('bags',{modules:['signboard','navigation']});
+ const broken=page([['signboard.minimal',0],['navigation.three',3],...Array(12).fill(['poster.single',1])]);
+ const fixed=structuredClone(broken);fixed.content.modules[1].type='navigation.four';
+ fixed.content.modules[1].visuals.push({...structuredClone(fixed.content.modules[1].visuals[0]),caption:'日常携带'});
+ const rec={...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'弧形手袋轮廓'}],freedom:'背景构图',avoid:'不换经营方向'}};
+ const draft=compileCreative(broken,recognition,profile,{draft:true}).creative;
+ const signature=createHash('sha256').update(JSON.stringify({creative:draft,businessScope:rec.businessScope,profile})).digest('hex');
+ const dir=temporary(t),previous=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-placeholder';
+ let calls=0;
+ try{
+  for(const stage of ['content','design']){
+   fs.writeFileSync(path.join(dir,stage+'-call.json'),JSON.stringify({status:'completed',finishReason:'stop'}));
+   fs.writeFileSync(path.join(dir,stage+'-response.txt'),JSON.stringify(broken));
+  }
+  fs.writeFileSync(path.join(dir,'design-input.json'),JSON.stringify({draft,draftSignature:signature}));
+  const run={folder:dir,state:{inputs:[],recognition:rec,planningRequestAttempts:3,imageGenerationCallsByThisTool:0}};
+  const options={reuse:true,setStage:()=>{},fetcher:async(url,init)=>{
+   calls++;assert.equal(calls,1);
+   const input=JSON.parse(JSON.parse(init.body).input.messages[1].content[0].text);
+   assert.equal(input.draft.content.modules[1].type,'navigation.three');
+   assert.equal(input.requiredChanges.componentFeedback.unknownModules[0].actual,'navigation.three');
+   assert.ok(input.requiredChanges.componentFeedback.layoutReview.requiredFamilies.includes('navigation'));
+   assert.ok(input.repairChecklist.some(s=>s.includes('navigation.three')));
+   const sent=JSON.parse(init.body).input.messages[1].content;assert.ok(sent.every(part=>!part.image));
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(fixed)}]},finish_reason:'stop'}]}}),{status:200});
+  }};
+  await planCampaign(run,profile,()=>{},options);
+  assert.equal(run.state.plan.modules[1].type,'navigation.four');assert.equal(run.state.plan.modules[1].props.assetIds.length,4);
+  assert.equal(run.state.imageGenerationCallsByThisTool,0);assert.equal(run.state.planningRequestAttempts,4);
+  assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(broken));
+  await planCampaign(run,profile,()=>{},options);assert.equal(calls,1);
+ }finally{if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;}
+});
+
+test('short additions receive measured layout choices without extra images or automatic content changes',()=>{
+ const {layoutTypeOptions}=require('./studio-layout-repair.cjs'),{measureStudioModules}=require('./studio-layout.cjs');
+ const {entries}=require('./catalog.cjs');
+ const additions=[{afterModuleIndex:1,modules:page([['poster.three',3],['poster.single',1]]).content.modules}];
+ const before=JSON.stringify(additions),baseHeight=4000;
+ const componentOptions=Object.values(entries).filter(e=>/^(poster|carousel|showcase)\./.test(e.type)).map(e=>({type:e.type,
+  variants:Array.from({length:e.max-e.min+1},(_,i)=>e.min+i).filter(n=>e.type!=='showcase.three'||n%3===0)
+   .map(n=>({images:n,height:measureStudioModules([{type:e.type,visuals:Array(n).fill({})}]).height,slots:e.slots.slice(0,n)}))}));
+ const context={currentHeight:baseHeight,minimumFinalHeight:4800,remainingModules:2,remainingImages:4,componentOptions};
+ const options=layoutTypeOptions(context,additions);assert.ok(options.length);
+ for(const option of options){
+  const candidate=structuredClone(additions);candidate[option.insertionIndex].modules[option.moduleIndex].type=option.suggestedType;
+  const modules=candidate.flatMap(p=>p.modules);
+  assert.equal(modules.reduce((n,m)=>n+m.visuals.length,0),4);
+  assert.equal(option.finalHeight,baseHeight+measureStudioModules(modules).height);
+  assert.ok(option.finalHeight>=4800);assert.equal(option.slots.length,option.images);
+ }
+ assert.equal(JSON.stringify(additions),before);
+ assert.deepEqual(layoutTypeOptions({...context,remainingImages:3},additions),[]);
+ assert.deepEqual(layoutTypeOptions({...context,remainingModules:1},additions),[]);
+ assert.deepEqual(layoutTypeOptions({...context,minimumFinalHeight:4000},additions),[]);
+ const bad=structuredClone(additions);bad[0].modules[0].visuals.pop();assert.deepEqual(layoutTypeOptions(context,bad),[]);
+});

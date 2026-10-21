@@ -146,6 +146,34 @@ function layoutBudgetOptions(context, previousInsertions) {
   return options;
 }
 
+// A legal image count can still leave the page short. Give the designer exact
+// alternatives using the same pictures, rather than ask it to do pixel maths.
+// These are suggestions only: changed slots still need a matching composition.
+function layoutTypeOptions(context, insertions) {
+  const modules = (insertions || []).flatMap((p, i) => (p.modules || []).map((module, j) =>
+    ({ insertionIndex: i, moduleIndex: j, module })));
+  if (!modules.length || modules.length > context.remainingModules
+    || modules.some(({ module }) => !Array.isArray(module?.visuals))) return [];
+  if (modules.some(({ module }) => !context.componentOptions.some(c => c.type === module.type
+    && c.variants.some(v => v.images === module.visuals.length)))) return [];
+  const images = modules.reduce((total, { module }) => total + module.visuals.length, 0);
+  if (images > context.remainingImages) return [];
+  let currentHeight;
+  try { currentHeight = context.currentHeight + measureStudioModules(modules.map(m => m.module)).height; }
+  catch { return []; }
+  if (currentHeight >= context.minimumFinalHeight) return [];
+  return modules.flatMap(({ insertionIndex, moduleIndex, module }) => {
+    if (!/^(poster|carousel|showcase)\./.test(module.type)) return [];
+    const oldHeight = measureStudioModules([module]).height;
+    return context.componentOptions.filter(c => /^(poster|carousel|showcase)\./.test(c.type))
+      .flatMap(c => c.variants.filter(v => v.images === module.visuals.length
+        && currentHeight - oldHeight + v.height >= context.minimumFinalHeight).map(v => ({
+        insertionIndex, moduleIndex, currentType: module.type, suggestedType: c.type,
+        images: v.images, finalHeight: currentHeight - oldHeight + v.height, slots: v.slots,
+      })));
+  });
+}
+
 function applyLayoutBudgetChoice(previousInsertions, options, response) {
   const parsed = z.object({
     optionId: z.string(), visualIds: z.array(z.string()).max(9),
@@ -278,6 +306,7 @@ const layoutRevisionPrompt = [
   'duplicateVisuals逐项指出重复的新画面及其原位置，必须删除或重新设计这些内容。如果提供duplicateRemovalOption，表示删掉这些完整重复模块后仍有足够实际高度；可以直接选择它的edits，不需要重写其他模块，也可提出更有价值的新内容。不同商品视角、图像形式和场景可以成立，但应在picture中说明新增信息，不靠改标题或difference掩盖重复。',
   'validationFeedback.requiredChanges是合并本次新增方案后检查到的其他问题，须与重复画面一起修正。layoutFeedback.currentHeight/missingHeight已包含currentAdditions，不是原页面高度；原layout.minimumAddedHeight是全部新增内容须贡献的高度，替换时不能把两者相加。moduleCounts/layoutFeedback.modules按合并页面顺序列出，真正编辑位置仍用currentAdditions的两个index。尤其检查插入点两侧是否连成文字模块。可在某个新增位置的modules中补充多个有用模块，但保持其他新增内容和旧页面不变。',
   '每个模块必须符合componentOptions.variants的图数。poster.single只能放1张；要保留3张独立大画面，应返回3个各含1张的poster.single模块，不能把三帧轮播仅改type就称为单图海报。拆分时重新安排章节说明，重复画面仍须另作设计或删除。只允许程序按有效组件核算高度，不能把不合法的多图模块当作补长。',
+  '若有layoutTypeOptions，其中每项已核算：仅调整标明新增位置的组件，保持该模块及全页图数，纵向高度即可达标。它们是排版候选，不是要求机械换type；结合章节内容选择适合的方案，按slots的新宽高同步重构各图picture、机位与文案留白，不拉伸原构图。仍返回该位置的完整edits，也可自行选择其他有效布局。不能只改变说明后声称高度已经增加。',
   '输出{edits:[{insertionIndex,moduleIndex,modules:[完整替换模块]}]}。两个index都是currentAdditions中的零起始位置；每个位置只编辑一次。modules可为一个或多个完整模块，也可为空以删除该新增模块。未列出的模块原样保留。不能改原页面、款式定义或风格，不添加新的顶层字段。',
   '如果三列橱窗的6张图超出剩余额度，可以由你选择其中最有价值的3张并重排，type仍为showcase.three；不要改成5张，因为原生三列橱窗仅接受3/6/9张。也可自主修改其他新增模块或组合，只要满足合计图数与真实高度。滑动图数增加不增加纵向高度；禁止拉伸、空白或重复内容凑长。',
   '完整模块格式为{type,chapter,message,transition,text?,visuals}，visual={subject,caption,imageForm,evidenceIds,copy,visualPlan}。沿用currentAdditions中已正确的字段与构图，仅修改有必要的部分；更改图数时同步调整章节文案与模块规格。visualPlan.designIds只引用collection既有款式，不创造未定义的变体；evidenceIds只用对应product-*，案例ID只在visualReference.id。纯图形横幅可无商品引用。',
@@ -292,4 +321,4 @@ const layoutBudgetPrompt = [
 ].join('\n\n');
 
 module.exports = { layoutRepairContext, applyLayoutRepair, normalizeLayoutResponse, reviseLayoutAdditions,
-  layoutRevisionTargets, layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt };
+  layoutRevisionTargets, layoutBudgetOptions, layoutTypeOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt };

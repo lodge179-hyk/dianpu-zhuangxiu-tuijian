@@ -14,8 +14,9 @@ const { askJson, writeJson } = require('./qwen-provider.cjs');
 const { stages, nextStage, cachedStage } = require('./stage-cache.cjs');
 const { referenceRepairTargets, applyReferenceRepair, referenceRepairPrompt } = require('./studio-reference-repair.cjs');
 const { outlineRevisionInput } = require('./studio-outline-revision.cjs');
+const { moduleTypeIssue, moduleSchemaFeedback } = require('./studio-module-feedback.cjs');
 const { layoutRepairContext, applyLayoutRepair, normalizeLayoutResponse, reviseLayoutAdditions,
-  layoutRevisionTargets, layoutBudgetOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt } = require('./studio-layout-repair.cjs');
+  layoutRevisionTargets, layoutBudgetOptions, layoutTypeOptions, applyLayoutBudgetChoice, layoutRepairPrompt, layoutRevisionPrompt, layoutBudgetPrompt } = require('./studio-layout-repair.cjs');
 
 const creativeSchema = z.object({
   concept: z.string().trim().min(1).max(100), reason: z.string().trim().min(1).max(300),
@@ -90,7 +91,8 @@ function reviewDraftDetails(value, profile) {
 function fieldIssue(issue, value) {
   const actual = issue.path.reduce((item, key) => item?.[key], value);
   let reason = issue.message;
-  if (issue.code === 'too_big' || issue.code === 'too_small') {
+  if (/^content\.modules\.\d+\.type$/.test(issue.path.join('.'))) reason = moduleTypeIssue(actual).reason;
+  else if (issue.code === 'too_big' || issue.code === 'too_small') {
     const limit = issue.code === 'too_big' ? `最多 ${issue.maximum}` : `至少 ${issue.minimum}`;
     reason = typeof actual === 'string' ? `${limit} 个字符，当前 ${actual.trim().length} 个`
       : Array.isArray(actual) ? `${limit} 项，当前 ${actual.length} 项` : `${limit}，当前 ${actual}`;
@@ -110,7 +112,7 @@ function creativeRecognition(recognition) {
     observations: [], uncertainties: ['示意设计，不证明真实材质、品质或功能，不要求复刻上传SKU'],
   };
 }
-function compileCreative(value, recognition, profile, { draft = false } = {}) {
+function compileCreativeValue(value, recognition, profile, { draft = false } = {}) {
   if(profile?.studio?.version>=2 && value && typeof value==='object') value={...value,content:normalizeStudioContent(value.content,profile,evidenceFor(recognition,profile))};
   const parsed = creativeSchema.safeParse(value);
   const issues = parsed.success ? [] : [...parsed.error.issues];
@@ -174,6 +176,16 @@ function compileCreative(value, recognition, profile, { draft = false } = {}) {
   return { creative: { ...creative, content: skeleton.content }, skeleton };
 }
 
+function compileCreative(value, recognition, profile, options) {
+  const enrich = result => {
+    if (profile?.studio?.version >= 2 && result?.reviewContext?.requiredChanges)
+      result.reviewContext.requiredChanges.componentFeedback = moduleSchemaFeedback(result.creative.content, profile.studio, evidenceFor(recognition, profile));
+    return result;
+  };
+  try { return enrich(compileCreativeValue(value, recognition, profile, options)); }
+  catch (error) { enrich(error.creativeDraft); throw error; }
+}
+
 async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
   const preserveProducts = !!profile.studio?.options.preserveProducts;
   const recognition = preserveProducts ? run.state.recognition : creativeRecognition(run.state.recognition);
@@ -215,7 +227,13 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
     // mode does not constrain this schema and has returned repetitive, truncated
     // documents for this workflow; extraction callers retain their own mode.
     const request = !input.reconstruction && validationFailures.has(base) ? { ...input, validationFeedback: validationFailures.get(base) } : input;
-    const result = await askJson(run.folder, stage.name, campaignPrompt(profile, { review }), request, { images: [...visual.images,...productAttachments.map(i=>i.data)], jsonMode: false, ...(profile.studio ? { maxTokens:profile.studio.version>=2?40000:24000 } : {}), fetcher });
+    const repairing = review && !!input.requiredChanges;
+    const payload = repairing ? { ...request,
+      repairChecklist: [...(input.requiredChanges.schemaIssues || []).map(i => `${i.path}：${i.reason}`), ...(input.requiredChanges.componentFeedback?.summary || [])],
+      attachmentRoles: '本轮修订已保存的完整设计，视觉参考沿用已选编号与说明，不重复附案例像素；如有附图，仅为需要保真的用户原商品。',
+      productAttachments: productAttachments.map(({data,...item},index)=>({...item,attachment:index+1})),
+    } : request;
+    const result = await askJson(run.folder, stage.name, campaignPrompt(profile, { review }), payload, { images: [...(repairing?[]:visual.images),...productAttachments.map(i=>i.data)], jsonMode: false, ...(profile.studio ? { maxTokens:profile.studio.version>=2?40000:24000 } : {}), fetcher });
     return parse(result.value, base);
   };
   const saveCreative = result => {
@@ -379,6 +397,7 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
         // Repair explicit saved designs, not another visual interpretation of
         // seven reference images. Keep product originals when fidelity is on.
         input.repairTargets = layoutRevisionTargets(layoutRepair, currentAdditions, validationFeedback);
+        input.layoutTypeOptions = layoutTypeOptions(layoutRepair, currentAdditions);
         input.existingModules = existingModules.map(({ visuals, ...module }) => ({ ...module, images: visuals.length }));
         input.productAttachments = productAttachments.map(({ data, ...item }, index) => ({ ...item, attachment: index + 1 }));
         input.attachmentRoles = '本轮修订使用已保存设计与参考说明；如附图，仅为需要保真的用户原商品。';
