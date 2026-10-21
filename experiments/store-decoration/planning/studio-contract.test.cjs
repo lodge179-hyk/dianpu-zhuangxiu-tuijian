@@ -54,8 +54,9 @@ test('product attachment preparation is local, deduplicates originals and fails 
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-refs-'));try{await sharp({create:{width:100,height:100,channels:3,background:'#eeeeee'}}).jpeg().toFile(path.join(dir,'input-1.jpg'));const batch={studio:createStudio('bags',{preserveProducts:true}),productReferences:[{evidenceId:'product-1',imageIndex:1,description:'原商品'},{evidenceId:'product-2',imageIndex:1,description:'另一商品'}]};const result=await prepareProductReferences(dir,batch,3);assert.equal(result.images.length,1);assert.equal(result.records[0].attachment,4);assert.equal(result.records[0].products.length,2);batch.productReferences[0].imageIndex=2;await assert.rejects(()=>prepareProductReferences(dir,batch),/原图缺失/);batch.studio.options.preserveProducts=false;assert.equal((await prepareProductReferences(dir,batch)).images.length,0);}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('new page reference files are available locally for every category',async()=>{for(const mode of Object.keys(styles)){const visual=await prepareVisualReferences(createVisualProfile(mode,{}),{includePage:true});assert.equal(visual.pageReferences.length,2);assert.equal(visual.images.length,visual.references.length+2);}});
-for(const version of [1,2])test(`v${version} offline planning carries preserved products through recognition, creation and revision without generating images`,async()=>{
+for(const version of [1,2,3])test(`v${version} offline planning carries preserved products through recognition, creation and revision without generating images`,async()=>{
  const {productWorkflow}=require('./product-workflow.cjs');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-planning-'));const {profile,value}=(version===1?fixture:editorialFixture)(true);let calls=0;
+ if(version===3)profile.studio=createStudio('bags',profile.studio.options);
  const old=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-placeholder';
  try{
   const data='data:image/jpeg;base64,'+(await sharp({create:{width:150,height:150,channels:3,background:'#e6e6e6'}}).jpeg().toBuffer()).toString('base64');
@@ -64,7 +65,7 @@ for(const version of [1,2])test(`v${version} offline planning carries preserved 
   await productWorkflow(run,Array.from({length:4},(_,i)=>({name:'商品'+i,data})),save,{generate:false,fetcher:async(url,init)=>{
    calls++;const body=JSON.parse(init.body),input=JSON.parse(body.input.messages[1].content[0].text);
    const response=calls===1?{sufficient:true,groups:[{name:'手袋',businessTraits:'完整包型与不同配色',products:recognition.products.map(({category,...p})=>p)}],businessScope:{summary:'手袋经营',freedom:'只更换场景和构图',avoid:'不能更换商品'},observations:[],uncertainties:[],missing:[]}:value;
-   if(calls>1){assert.equal(input.userRequirements.options.preserveProducts,true);assert.equal(input.productAttachments.length,4);assert.equal(input.evidence[0].imageIndex,1);assert.equal(body.parameters.max_tokens,version===1?24000:40000);assert.ok(body.input.messages[1].content.length>4);}
+   if(calls>1){assert.equal(body.parameters.response_format,undefined);if(version===3)assert.ok(input.designResearch.methods.length>=3);assert.equal(input.userRequirements.options.preserveProducts,true);assert.equal(input.productAttachments.length,4);assert.equal(input.evidence[0].imageIndex,1);assert.equal(body.parameters.max_tokens,version===1?24000:40000);assert.ok(body.input.messages[1].content.length>4);}
    return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(response)}]},finish_reason:'stop'}]}}),{status:200});
   }});
   assert.equal(calls,3);assert.equal(run.state.status,'ready');assert.equal(run.state.imageGenerationCallsByThisTool,0);assert.equal(run.state.plan.studio.options.preserveProducts,true);assert.ok(run.state.batches.length<=profile.studio.maxBatches);assert.ok(run.state.batches.some(b=>b.productReferences.length));if(version===2)assert.ok(run.state.layout.height>=4800);
@@ -229,7 +230,7 @@ test('targeted product repair rejects guessed IDs, duplicate targets, broad edit
  const mixed=structuredClone(revision);mixed.reviewContext.requiredChanges.studioIssues=['页面高度不足'];assert.equal(referenceRepairTargets(mixed,recognition,profile),null);
 });
 function editorialFixture(preserve=false){
- const {profile,value}=fixture(preserve);profile.studio=createStudio('bags',{modules:['signboard'],preserveProducts:preserve});
+ const {profile,value}=fixture(preserve);profile.studio=createStudio('bags',{modules:['signboard'],preserveProducts:preserve},{version:2});
  const sample=value.content.modules[7].visuals[0];
  for(let i=0;i<10;i++){
   const visual=structuredClone(sample),banner=i%3===0;
@@ -366,6 +367,31 @@ test('crop jointly handles color drift, page margins and row/column layouts',asy
   }
  }finally{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('crop clears interrupted high-resolution outer frames without cutting every touching edge',async()=>{
+ const {cropBatch}=require('./crop.cjs'),{plan}=finished();
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'interrupted-frame',rows:[ids]};
+ for(const asset of plan.assets)delete asset.artwork;
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ // Calibration rectangles reproduce a subject crossing one panel's top frame.
+ // No generated image or live provider is needed for this geometry regression.
+ const sheet=extra=>sharp(Buffer.from(`<svg width="1648" height="832" xmlns="http://www.w3.org/2000/svg"><rect width="1648" height="832" fill="#ff00ff"/><rect x="16" y="16" width="800" height="800" fill="#24567a"/><rect x="116" width="600" height="32" fill="#24567a"/><rect x="832" y="16" width="800" height="800" fill="#547d91"/><rect x="400" y="400" width="22" height="22" fill="#ff00ff"/>${extra||''}</svg>`)).png().toBuffer();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-interrupted-frame-'));
+ try{
+  const report=await cropBatch(await sheet(),plan,batch.id,dir,batch);
+  assert.equal(report.newGenerationCalls,0);assert.deepEqual(report.crops.map(c=>c.assetId),ids);
+  for(const crop of report.crops){assert.ok(crop.boundaryTrim.top>8);assert.ok(crop.boundaryTrim.left<=4);assert.ok(crop.boundaryTrim.right<=4);}
+  const saved=ids.map(id=>fs.readFileSync(path.join(dir,'assets',id+'.png')));
+  for(const [i,bytes] of saved.entries()){
+   const data=await sharp(bytes).removeAlpha().raw().toBuffer();let magenta=0;
+   for(let p=0;p<data.length;p+=3)if(data[p]===255&&data[p+1]===0&&data[p+2]===255)magenta++;
+   assert.equal(magenta,i===0?22*22:0,'Retain the isolated pink object and remove only the outer divider');
+  }
+  const intrusion=await sheet('<path d="M 1000 12 L 1100 112" stroke="#ff00ff" stroke-width="4"/>');
+  await assert.rejects(cropBatch(intrusion,plan,batch.id,dir,batch),/分隔色/);
+  ids.forEach((id,i)=>assert.deepEqual(fs.readFileSync(path.join(dir,'assets',id+'.png')),saved[i]));
+ }finally{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('v2 prompt exposes the full catalog, banner roles, height and model-rendered typography',()=>{
  const {profile}=editorialFixture();const prompt=require('./studio-contract.cjs').studioPrompt(profile);for(const type of Object.keys(require('./catalog.cjs').entries).filter(t=>t!=='signboard.fullscreen'))assert.ok(prompt.includes(type));assert.match(prompt,/未勾选仍可使用/);assert.match(prompt,/4800px/);assert.match(prompt,/程序不再后贴白板/);assert.match(prompt,/text.single\/text.multiline是平台公告/);assert.match(prompt,/evidenceIds只能引用输入evidence中的product-/);assert.match(prompt,/navigation.five必须有5个visual/);
 });

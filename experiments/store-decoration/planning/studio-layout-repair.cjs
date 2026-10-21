@@ -7,7 +7,7 @@ const { measureStudioModules } = require('./studio-layout.cjs');
 // full revision. This path never lowers the height requirement or adds a retry.
 function layoutRepairContext(revision, profile) {
   const changes = revision?.reviewContext?.requiredChanges, studio = profile?.studio;
-  if (studio?.version !== 2 || changes?.code !== 'STOREFRONT_STUDIO_REQUIREMENTS'
+  if (!(studio?.version >= 2) || changes?.code !== 'STOREFRONT_STUDIO_REQUIREMENTS'
     || !changes.layoutFeedback || changes.studioIssues?.length !== 1
     || changes.schemaIssues?.length || changes.structureIssues?.length
     || changes.referenceIssues?.length || changes.copyIssues?.length || changes.reduceByAtLeast) return null;
@@ -38,7 +38,9 @@ function layoutRepairContext(revision, profile) {
       index, type: m.type, chapter: m.chapter, message: m.message, transition: m.transition,
       height: measured.modules[index].height, ...(m.text ? { text: m.text } : {}),
       visuals: m.visuals.map(v => ({ subject: v.subject, imageForm: v.imageForm, caption: v.caption,
-        picture: v.visualPlan.picture, designIds: v.visualPlan.designIds, copy: v.copy })),
+        evidenceIds: v.evidenceIds, copy: v.copy,
+        visualPlan: { picture: v.visualPlan.picture, designIds: v.visualPlan.designIds,
+          camera: v.visualPlan.camera, treatment: v.visualPlan.treatment } })),
     })),
   };
 }
@@ -51,6 +53,8 @@ function normalizeLayoutResponse(response, context) {
   const aliases = { 'showcase.six': 6, 'showcase.nine': 9 };
   for (const insertion of Array.isArray(normalized?.insertions) ? normalized.insertions : []) {
     for (const module of Array.isArray(insertion?.modules) ? insertion.modules : []) {
+      for (const visual of Array.isArray(module?.visuals) ? module.visuals : [])
+        require('./storefront-contract.cjs').normalizeVisualPlanFields(visual);
       const count = aliases[module?.type];
       if (count && Array.isArray(module.visuals) && module.visuals.length === count
         && context.componentOptions.some(e => e.type === 'showcase.three' && e.variants.some(v => v.images === count))) module.type = 'showcase.three';
@@ -173,15 +177,33 @@ function applyLayoutRepair(creative, context, response) {
   const fingerprint = v => JSON.stringify([v?.subject, v?.visualPlan?.picture ?? v?.visualPlan?.description,
     Array.isArray(v?.visualPlan?.designIds) ? [...v.visualPlan.designIds].sort() : v?.visualPlan?.designIds,
     v?.copy?.heading || '', v?.copy?.body || '']);
-  const pictures = new Set(creative.content.modules.flatMap(m => m.visuals.map(fingerprint)));
-  for (const insertion of parsed.data.insertions) {
+  const pictures = new Map(creative.content.modules.flatMap((m, i) => m.visuals.map((v, j) => [fingerprint(v), `content.modules.${i}.visuals.${j}`])));
+  const duplicates = [], redundantModules = [];
+  for (const [insertionIndex, insertion] of parsed.data.insertions.entries()) {
     if (anchors.has(insertion.afterModuleIndex)) throw Error('新增内容的插入位置重复；同一位置的模块须合并在一个modules数组中。');
-    for (const m of insertion.modules) for (const v of m.visuals) {
-      const key = fingerprint(v);
-      if (pictures.has(key)) throw Error('新增画面重复已有或同次新增内容，不能复制旧画面凑长度。请设计有新增信息的画面。');
-      pictures.add(key);
+    for (const [moduleIndex, m] of insertion.modules.entries()) {
+      let repeated = 0;
+      for (const [visualIndex, v] of m.visuals.entries()) {
+        const key = fingerprint(v), location = `insertions.${insertionIndex}.modules.${moduleIndex}.visuals.${visualIndex}`;
+        if (pictures.has(key)) {
+          repeated++;
+          duplicates.push({ path: location, duplicates: pictures.get(key), subject: v?.subject, picture: v?.visualPlan?.picture });
+        } else pictures.set(key, location);
+      }
+      if (m.visuals.length && repeated === m.visuals.length) redundantModules.push({ insertionIndex, moduleIndex, modules: [] });
     }
     anchors.set(insertion.afterModuleIndex, insertion.modules);
+  }
+  if (duplicates.length) {
+    const withoutRepeats = parsed.data.insertions.flatMap((p, i) => p.modules.filter((m, j) =>
+      !redundantModules.some(edit => edit.insertionIndex === i && edit.moduleIndex === j)));
+    const finalHeight = measureStudioModules([...creative.content.modules, ...withoutRepeats]).height;
+    const error = Error(`新增画面有${duplicates.length}处重复已有或同次新增内容，不能复制旧画面凑长度。重复位置已逐项保存；可删除重复模块或设计有新增信息的画面。`);
+    error.repairFeedback = { duplicateVisuals: duplicates,
+      ...(redundantModules.length && withoutRepeats.length && finalHeight >= context.minimumFinalHeight
+        ? { duplicateRemovalOption: { edits: redundantModules, finalHeight,
+          instruction: '此删除组合已核算仍达到最低整页高度，且其他新增模块与原页面保持不变。由你选择采用这些edits，或重新设计重复内容；程序不会自行删除。' } } : {}) };
+    throw error;
   }
   const repaired = structuredClone(creative);
   repaired.content.modules = creative.content.modules.flatMap((m, i) => [structuredClone(m), ...structuredClone(anchors.get(i) || [])]);
@@ -208,9 +230,11 @@ const layoutRepairPrompt = [
 const layoutRevisionPrompt = [
   '当前不是重新创作整页，而是编辑上一次未通过检查的新增模块。原店铺页面已经固定；currentAdditions是尚未合并的新增方案。你只返回需要改变的模块，其他新增模块由程序保留。只输出实际JSON。',
   '先看validationFeedback中的实际超额、字段错误或高度缺口，再结合layout和componentOptions完成有效修改。尤其actualImages是所有新增模块合计，maxImages是全套新增额度；改完后合计必须不超额且补足minimumAddedHeight。不能原样返回失败方案，也不能只写解释或修改摘要。',
+  'duplicateVisuals逐项指出重复的新画面及其原位置，必须删除或重新设计这些内容。如果提供duplicateRemovalOption，表示删掉这些完整重复模块后仍有足够实际高度；可以直接选择它的edits，不需要重写其他模块，也可提出更有价值的新内容。只补camera等字段不会改变重复的画面。',
   '输出{edits:[{insertionIndex,moduleIndex,modules:[完整替换模块]}]}。两个index都是currentAdditions中的零起始位置；每个位置只编辑一次。modules可为一个或多个完整模块，也可为空以删除该新增模块。未列出的模块原样保留。不能改原页面、款式定义或风格，不添加新的顶层字段。',
   '如果三列橱窗的6张图超出剩余额度，可以由你选择其中最有价值的3张并重排，type仍为showcase.three；不要改成5张，因为原生三列橱窗仅接受3/6/9张。也可自主修改其他新增模块或组合，只要满足合计图数与真实高度。滑动图数增加不增加纵向高度；禁止拉伸、空白或重复内容凑长。',
   '完整模块格式为{type,chapter,message,transition,text?,visuals}，visual={subject,caption,imageForm,evidenceIds,copy,visualPlan}。沿用currentAdditions中已正确的字段与构图，仅修改有必要的部分；更改图数时同步调整章节文案与模块规格。visualPlan.designIds只引用collection既有款式，不创造未定义的变体；evidenceIds只用对应product-*，案例ID只在visualReference.id。纯图形横幅可无商品引用。',
+  'visualPlan的完整结构为{picture,designIds,camera,treatment,difference?,visualReference?}。picture保留已有的真实构图，camera填写具体机位，treatment从environment/human-use/still-life/texture/graphic选择；这两个字段不能遗漏或移到visual外层。evidenceIds按所选designIds的品类对应输入evidence，保真开启时用sourceEvidenceId。不要照抄缺字段的旧格式：需要修改的模块必须返回每个槽位的完整visual，未修改模块才由程序直接保留。',
   '新增内容仍须有实际价值、与existingModules的章节衔接。不要编造材质、性能、促销或服务事实；保真开启时遵循原商品。按style/pageDesign安排主体和文案，各独立槽位分别成图。程序会合并编辑后完整校验，不会自动删除多余图或放宽长度要求。',
 ].join('\n\n');
 

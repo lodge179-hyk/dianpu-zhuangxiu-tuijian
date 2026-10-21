@@ -1,0 +1,245 @@
+require('./test-network-guard.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
+const {parseJson}=require('./qwen-provider.cjs');
+const {allocateRequest,readBudget,costFen}=require('./image-budget.cjs');
+const {createVisualProfile}=require('./visual-profile.cjs');
+const {compileCreative}=require('./campaign-workflow.cjs');
+const {buildBatches}=require('./plan.cjs');
+function temporary(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-v3-'));
+ t.after(()=>{if(!root.startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(root,{recursive:true,force:true});});
+ return root;
+}
+test('JSON recovers interior syntax without inventing data or completing truncated output',()=>{
+ assert.deepEqual(parseJson('{"modules":[{"visuals":[{"picture":"原文","nested":{"x":1}}]}]}'),{modules:[{visuals:[{picture:'原文',nested:{x:1}}]}]});
+ assert.deepEqual(parseJson('{"modules":[{"visuals":[{"picture":"原文","nested":{"x":1}]}],"ok":true}'),{modules:[{visuals:[{picture:'原文',nested:{x:1}}]}],ok:true});
+ assert.deepEqual(parseJson('{"x":1, "y":["literal ] } , :","文字"],}'),{x:1,y:['literal ] } , :','文字']});
+ for(const s of ['{"x":','{"x":1','{"x":{"y":1}','{"x":"未结束','{"x":undefined}','{"x":NaN}','{x:1}'])
+   assert.throws(()=>parseJson(s),/JSON/);
+});
+test('whole storefront budget includes input images, uncertain calls and resumed history',t=>{
+ const folder=temporary(t),plan={assets:[{id:'a',aspect:'4:3'}]},batch={id:'structure-1',rows:[['a']]};
+ assert.equal(costFen('1536x1536',10),48);assert.equal(costFen('2048x2048',10),78);
+ for(let i=1;i<=10;i++){
+   const a=allocateRequest(folder,plan,batch,10,11-i);
+   assert.equal(a.reservedFen,48);
+   fs.writeFileSync(path.join(folder,`structure-${i}-attempt-1-call.json`),JSON.stringify({...a,status:i===2?'transport-unknown':'completed'}));
+ }
+ assert.equal(readBudget(folder).reservedFen,480);
+ assert.throws(()=>allocateRequest(folder,plan,batch,0,1),/未发起新生图/);
+ const old=temporary(t);
+ fs.writeFileSync(path.join(old,'structure-1-attempt-1-call.json'),'{"status":"completed"}');
+ fs.writeFileSync(path.join(old,'structure-1-attempt-1-settings.json'),'{"size":"2048x2048","inputImageCount":3}');
+ assert.equal(readBudget(old).reservedFen,64);
+ assert.equal(allocateRequest(old,plan,batch,0).reservedFen,60);
+});
+const recognition={sufficient:true,categories:['手袋'],products:[{category:'手袋',description:'弧形手袋，短提手',imageIndex:1}],observations:[],uncertainties:[],missing:[]};
+function page(types){
+ let n=0,caption=0;
+ const reference={id:'original',borrow:'依据本店商品原创构图',avoid:'不引入未知品牌和功能'};
+ const visual=()=>({evidenceIds:['product-1'],subject:'弧形手袋的轮廓与配色',caption:'轮廓视角'+(++caption),imageForm:'双色版画与实物轮廓',copy:{heading:'',body:'',placement:'none'},
+   visualPlan:{picture:'从低机位仰看完整弧形包身，浅色轮廓与深色点线形成主次。',designIds:['design-1'],camera:'low-angle',treatment:'graphic',visualReference:reference}});
+ return {concept:'曲线之间',reason:'按造型关系探索商品',anchors:['弧线呼应'],style:{palette:['#F4F1E8','#303B35'],background:'随每张图的用途变化背景',lighting:'衬托真实轮廓',photography:'清晰的表面层次'},
+ content:{narrative:'从造型关系深入轮廓、携带与细节',reason:'根据商品选择路径安排',reference,pageDesign:{version:1,background:'#F4F1E8',foreground:'#26352E',alternateBackground:'#293C30',alternateForeground:'#FFFFFF',accent:'#B39261',typography:'sans'},
+ collection:[{id:'design-1',category:'手袋',appearance:'圆弧包体与短提手'}],
+ modules:types.map(([type,count])=>({type,chapter:'内容'+(++n),message:'展示有区别的造型关系',visuals:Array.from({length:count},visual),...(type.startsWith('text.')?{text:'探索不同搭配'}:{})}))}};
+}
+test('v3 accepts distinct page rhythms, multi-frame carousel, original art and non-enumerated image forms',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard','carousel']});
+ assert.equal(profile.studio.version,3);assert.ok(profile.designResearch.methods.length>=3);
+ const variants=[
+  [['signboard.minimal',0],['navigation.four',4],['carousel.large',3],...Array(8).fill(['poster.single',1]),...Array(2).fill(['showcase.two',2])],
+  [['signboard.minimal',0],...Array(4).fill(['showcase.two',2]),['poster.combo2',3],['carousel.small',2],...Array(7).fill(['poster.single',1]),['text.link',0]],
+ ];
+ const plans=variants.map(types=>{
+  const value=page(types),{skeleton}=compileCreative(value,recognition,profile);
+  assert.ok(require('./studio-layout.cjs').measureStudioModules(skeleton.plan.modules).height>=4800);
+  const plan={...skeleton.plan,campaign:{reference:value.content.reference,collection:value.content.collection}};
+  plan.assets.forEach(a=>{a.prompt='独立原创构图';a.designIds=['design-1'];});
+  const batches=buildBatches(plan,[],profile);
+  assert.ok(batches.every(b=>b.visualReferences.length===0&&b.referenceBatchId===null));
+  assert.ok(batches.every(b=>b.prompt.includes('双色版画与实物轮廓')));
+  assert.equal(skeleton.plan.assets[0].direction.camera,'low-angle');
+  return skeleton.plan;
+ });
+ assert.notDeepEqual(plans[0].modules.map(m=>m.type),plans[1].modules.map(m=>m.type));
+ assert.equal(plans[1].modules.find(m=>m.props.assetIds.includes('overview')).type,'showcase.two');
+ const focused=page(variants[1]);focused.content.modules[7].emphasis='primary';
+ const explicit=compileCreative(focused,recognition,profile).skeleton.plan;
+ assert.ok(explicit.modules[7].props.assetIds.includes('overview'));
+ const v=page(variants[0]),graphic=v.content.modules[3].visuals[0];
+ graphic.evidenceIds=[];graphic.visualPlan.designIds=[];
+ assert.doesNotThrow(()=>compileCreative(v,recognition,profile));
+ graphic.evidenceIds=['product-999'];assert.throws(()=>compileCreative(v,recognition,profile),/未知经营资料/);
+});
+test('saved sibling reference remains the chosen reference instead of inheriting the page reference',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const value=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const visual=value.content.modules[1].visuals[0];
+ visual.visualReference={id:profile.visualSkill.referenceIds[0],borrow:'借构图',avoid:'不复制商品'};
+ delete visual.visualPlan.visualReference;
+ const {skeleton}=compileCreative(value,recognition,profile);
+ assert.equal(skeleton.plan.assets[0].visualReference.id,visual.visualReference.id);
+  value.content.collection[0].category='未经营的商品';
+  const draft=compileCreative(value,recognition,profile,{draft:true});
+  assert.equal(draft.skeleton,undefined);
+  assert.equal(draft.reviewContext.requiredChanges.code,'STOREFRONT_SEMANTIC');
+  assert.throws(()=>compileCreative(value,recognition,profile),/品类/);
+});
+function outlineFor(value){
+ const outline=structuredClone(value);
+ outline.content.collection=outline.content.collection.map(({id,category,appearance})=>({id,classic:category,description:appearance}));
+ const modules=outline.content.modules.map(m=>({type:m.type,title:m.chapter,description:m.message,text:{},display:[]}));
+ for(let i=modules.length-2;i>=1;i--)modules[i].display.push(modules[i+1]);
+ // The reported response also contained a stray string in a nested container.
+ modules[modules.length-2].display.push('revisionSummary**: ');
+ outline.content.modules=modules.slice(0,2);
+ return outline;
+}
+test('incomplete collection fields and nested outlines remain review-only data',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const complete=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const missing=structuredClone(complete);
+ delete missing.content.collection[0].category;delete missing.content.collection[0].appearance;
+ const partial=compileCreative(missing,recognition,profile,{draft:true});
+ assert.equal(partial.skeleton,undefined);
+ assert.deepEqual(partial.reviewContext.requiredChanges.schemaIssues.map(i=>i.path),['content.collection.0.category','content.collection.0.appearance']);
+ assert.throws(()=>compileCreative(missing,recognition,profile),/collection/);
+ const outline=outlineFor(complete),before=structuredClone(outline);
+ const draft=compileCreative(outline,recognition,profile,{draft:true});
+ assert.equal(draft.skeleton,undefined);
+ assert.deepEqual(draft.creative.content,outline.content);
+ assert.deepEqual(outline,before);
+ const changes=draft.reviewContext.requiredChanges;
+ assert.ok(changes.structureIssues.some(i=>i.reason.includes('包含嵌套模块')));
+ assert.ok(changes.structureIssues.some(i=>i.reason.includes('不是模块对象')));
+ assert.ok(changes.structureIssues.filter(i=>i.path.endsWith('.visuals')).length>=13);
+ assert.throws(()=>compileCreative(outline,recognition,profile),/模块层级和逐图设计/);
+ // A useful outline is not a reason to accept an empty response or field schema.
+ for(const change of [
+   v=>v.content.modules=[],
+   v=>v.content.collection=[],
+   v=>v.content.modules=[{type:'poster.single'}],
+   v=>v.content.modules=[{type:'poster.single',title:'',description:''}],
+   v=>v.content.narrative='',
+   v=>v.content={type:'object',properties:{}},
+ ]){
+   const invalid=structuredClone(outline);change(invalid);
+   assert.throws(()=>compileCreative(invalid,recognition,profile,{draft:true}));
+ }
+ const legacy=structuredClone(profile);legacy.studio.version=1;
+ assert.throws(()=>compileCreative(outline,recognition,legacy,{draft:true}));
+});
+test('continuation repairs the saved outline once, retains the latest revision and reuses the valid result',async t=>{
+ const {planCampaign}=require('./campaign-workflow.cjs');
+ const folder=temporary(t),profile=createVisualProfile('bags',{modules:['signboard']});
+ const complete=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const outline=outlineFor(complete),revision=structuredClone(outline);
+ revision.concept='保留最新修订的曲线主题';
+ const scope={summary:'手袋经营',categories:[{category:'手袋',traits:'弧形包体与短提手'}],freedom:'造型变化',avoid:'不改变品类'};
+ const savedRecognition={...recognition,businessScope:scope};
+ const run={folder,state:{inputs:[],recognition:savedRecognition,planningRequestAttempts:2,imageGenerationCallsByThisTool:0}};
+ fs.writeFileSync(path.join(folder,'content-call.json'),JSON.stringify({status:'completed',finishReason:'stop'}));
+ const raw=JSON.stringify(outline);fs.writeFileSync(path.join(folder,'content-response.txt'),raw);
+ const previous=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-placeholder';
+ t.after(()=>{if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;});
+ let calls=0;
+ const execute=fetcher=>planCampaign(run,profile,()=>{},{reuse:true,setStage:()=>{},fetcher});
+ const response=value=>new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:'stop'}]}}),{status:200});
+ await assert.rejects(execute(async(url,init)=>{
+   calls++;const request=JSON.parse(init.body),input=JSON.parse(request.input.messages[1].content[0].text);
+   assert.equal(input.draft,undefined);
+   assert.equal(request.parameters.response_format,undefined);
+   assert.equal(input.creativeContext.content.modules,undefined);
+   assert.equal(input.chapterNotes.length,13);
+   assert.deepEqual(input.creativeContext.content.collection,outline.content.collection);
+   assert.ok(input.chapterNotes.every(n=>n.display===undefined&&n.visuals===undefined));
+   assert.equal(JSON.stringify(input).includes('revisionSummary**'),false);
+   assert.equal(input.evidence[0].category,'手袋');
+   assert.match(request.input.messages[0].content[0].text,/平级数组/);
+   return response(revision);
+ }),/模块层级和逐图设计/);
+ assert.equal(calls,1);assert.equal(run.state.plan,undefined);
+ // A subsequent truncated reply must not hide the latest readable revision.
+ fs.writeFileSync(path.join(folder,'design-attempt-2-call.json'),JSON.stringify({status:'completed',finishReason:'stop'}));
+ fs.writeFileSync(path.join(folder,'design-attempt-2-input.json'),fs.readFileSync(path.join(folder,'design-input.json')));
+ fs.writeFileSync(path.join(folder,'design-attempt-2-response.txt'),'{"content":{"modules":[');
+ run.state.planningRequestAttempts++;
+ await execute(async(url,init)=>{
+   calls++;const input=JSON.parse(JSON.parse(init.body).input.messages[1].content[0].text);
+   assert.equal(input.creativeContext.concept,revision.concept);
+   assert.equal(input.reconstruction,'outline-notes-v1');
+   assert.equal(input.validationFeedback,undefined);
+   const final=structuredClone(complete);final.concept=revision.concept;
+   return response(final);
+ });
+ assert.equal(calls,2);assert.ok(run.state.plan);
+ assert.equal(run.state.plan.artDirection.concept,revision.concept);
+ assert.equal(run.state.planningRequestAttempts,5);
+ assert.equal(run.state.imageGenerationCallsByThisTool,0);
+ assert.equal(fs.readFileSync(path.join(folder,'content-response.txt'),'utf8'),raw);
+ assert.equal(fs.existsSync(path.join(folder,'content-attempt-2-call.json')),false);
+ await execute(async()=>{throw Error('Saved valid revision must be reused');});
+ assert.equal(run.state.planningRequestAttempts,5);
+ assert.equal(run.state.imageGenerationCallsByThisTool,0);
+});
+test('outline reconstruction preserves useful image data without changing executable plans or repair paths',()=>{
+ const {outlineRevisionInput}=require('./studio-outline-revision.cjs');
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const complete=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const outline=outlineFor(complete);
+ outline.content.modules[1].visuals=structuredClone(complete.content.modules[1].visuals);
+ const draft=compileCreative(outline,recognition,profile,{draft:true}),before=structuredClone(draft);
+ const input=outlineRevisionInput(draft,profile);
+ assert.deepEqual(input.chapterNotes[1].existingImages,outline.content.modules[1].visuals);
+ assert.deepEqual(draft,before);
+ assert.equal(outlineRevisionInput(compileCreative(complete,recognition,profile),profile),null);
+ const semantic={creative:complete,reviewContext:{requiredChanges:{structureIssues:[{reason:'组件图数不合格'}]}}};
+ assert.equal(outlineRevisionInput(semantic,profile),null);
+});
+test('misplaced visual-plan fields retain their values and resolve only unambiguous missing evidence',()=>{
+ const {normalizeStudioContent}=require('./storefront-contract.cjs');
+ const {normalizeLayoutResponse}=require('./studio-layout-repair.cjs');
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const complete=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const visual=complete.content.modules[1].visuals[0],plan=structuredClone(visual.visualPlan);
+ Object.assign(visual,visual.visualPlan);delete visual.visualPlan;delete visual.evidenceIds;
+ const before=structuredClone(complete);
+ const compiled=compileCreative(complete,recognition,profile);
+ const normalized=compiled.creative.content.modules[1].visuals[0];
+ assert.equal(normalized.visualPlan.picture,plan.picture);assert.equal(normalized.visualPlan.camera,plan.camera);
+ assert.deepEqual(normalized.visualPlan.designIds,plan.designIds);assert.deepEqual(normalized.evidenceIds,['product-1']);
+ assert.deepEqual(complete,before);
+ const ambiguous=normalizeStudioContent(complete.content,profile,[{id:'product-1',category:'手袋'},{id:'product-2',category:'手袋'}]);
+ assert.equal(ambiguous.modules[1].visuals[0].evidenceIds,undefined);
+ const patch={insertions:[{afterModuleIndex:1,modules:[structuredClone(complete.content.modules[1])]}]};
+ const repaired=normalizeLayoutResponse(patch,{componentOptions:[]});
+ assert.deepEqual(repaired.insertions[0].modules[0].visuals[0].visualPlan,plan);
+ assert.equal(patch.insertions[0].modules[0].visuals[0].visualPlan,undefined);
+ delete visual.camera;
+ assert.throws(()=>compileCreative(complete,recognition,profile),/camera/);
+ visual.visualPlan=plan;visual.picture='冲突的外层描述';
+ assert.equal(normalizeStudioContent(complete.content,profile,[{id:'product-1',category:'手袋'}]).modules[1].visuals[0].visualPlan.picture,plan.picture);
+});
+test('duplicate additions report every location and offer deletion only when real height remains sufficient',()=>{
+ const {applyLayoutRepair,reviseLayoutAdditions}=require('./studio-layout-repair.cjs');
+ const {measureStudioModules}=require('./studio-layout.cjs');
+ const creative=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);
+ const baseHeight=measureStudioModules(creative.content.modules).height;
+ const fresh=structuredClone(creative.content.modules[1]);
+ fresh.visuals[0].subject='新的使用场景';fresh.visuals[0].visualPlan.picture='从肩背角度展示弧形包体与人的尺度关系。';
+ const additions={insertions:[{afterModuleIndex:1,modules:[fresh,structuredClone(creative.content.modules[2]),structuredClone(fresh)]}]};
+ const context={componentOptions:[{type:'poster.single'}],remainingModules:10,remainingImages:10,minimumFinalHeight:baseHeight+100};
+ let problem;try{applyLayoutRepair(creative,context,additions);}catch(error){problem=error;}
+ assert.equal(problem.repairFeedback.duplicateVisuals.length,2);
+ assert.deepEqual(problem.repairFeedback.duplicateVisuals.map(i=>i.path),['insertions.0.modules.1.visuals.0','insertions.0.modules.2.visuals.0']);
+ const option=problem.repairFeedback.duplicateRemovalOption;assert.ok(option);
+ assert.equal(additions.insertions[0].modules.length,3);
+ const chosen=reviseLayoutAdditions(additions.insertions,{edits:option.edits});
+ const repaired=applyLayoutRepair(creative,context,chosen);
+ assert.equal(repaired.content.modules.length,creative.content.modules.length+1);
+ assert.equal(measureStudioModules(repaired.content.modules).height,option.finalHeight);
+ assert.throws(()=>applyLayoutRepair(creative,{...context,minimumFinalHeight:100000},additions),error=>{
+   assert.equal(error.repairFeedback.duplicateRemovalOption,undefined);return true;
+ });
+});

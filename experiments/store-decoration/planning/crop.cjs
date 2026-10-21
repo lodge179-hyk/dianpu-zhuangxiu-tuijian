@@ -195,10 +195,13 @@ async function cropBatch(bytes, input, batchId, folder, compiledBatch) {
         return false;
       });
     };
-    // Generated separators can end a pixel or two unevenly. Trim only contaminated
-    // outer edges within a small limit; connected separator residue still fails below.
+    // A broken outside frame can start a shared row before the other panel's
+    // actual artwork. Match the projection detector's 3% tolerance at source
+    // resolution, with a 32px ceiling, instead of always stopping at 8px.
+    // Only boundary-connected divider pixels permit this cleanup; isolated pink
+    // content is retained and deeper intrusions still fail below.
     const clean = { ...box }, boundaryTrim = { left: 0, top: 0, right: 0, bottom: 0 };
-    const edgeLimit = Math.max(4, Math.min(8, Math.ceil(Math.min(box.width, box.height) * .01)));
+    const edgeLimit = Math.max(4, Math.min(32, Math.ceil(Math.min(box.width, box.height) * .03)));
     // Compressed edge ringing can leave a clean pixel before a pink pixel.
     // Measure the whole narrow edge strip, not just its first scanline.
     for (let distance = 0; distance < 4; distance++) {
@@ -213,21 +216,26 @@ async function cropBatch(bytes, input, batchId, folder, compiledBatch) {
     }
     clean.left += boundaryTrim.left; clean.top += boundaryTrim.top;
     clean.width -= boundaryTrim.left + boundaryTrim.right; clean.height -= boundaryTrim.top + boundaryTrim.bottom;
-    for (let pass = 0; pass < edgeLimit; pass++) {
-      const dirty = { left: false, top: false, right: false, bottom: false };
+    for (let pass = 0; pass < edgeLimit * 4; pass++) {
+      const dirty = { left: 0, top: 0, right: 0, bottom: 0 };
       for (let x = clean.left; x < clean.left + clean.width; x++) {
-        dirty.top ||= separator(x, clean.top);
-        dirty.bottom ||= separator(x, clean.top + clean.height - 1);
+        dirty.top += +separator(x, clean.top);
+        dirty.bottom += +separator(x, clean.top + clean.height - 1);
       }
       for (let y = clean.top; y < clean.top + clean.height; y++) {
-        dirty.left ||= separator(clean.left, y);
-        dirty.right ||= separator(clean.left + clean.width - 1, y);
+        dirty.left += +separator(clean.left, y);
+        dirty.right += +separator(clean.left + clean.width - 1, y);
       }
-      if (!Object.values(dirty).some(Boolean)) break;
-      if (dirty.left && boundaryTrim.left < edgeLimit) { clean.left++; clean.width--; boundaryTrim.left++; }
-      if (dirty.right && boundaryTrim.right < edgeLimit) { clean.width--; boundaryTrim.right++; }
-      if (dirty.top && boundaryTrim.top < edgeLimit) { clean.top++; clean.height--; boundaryTrim.top++; }
-      if (dirty.bottom && boundaryTrim.bottom < edgeLimit) { clean.height--; boundaryTrim.bottom++; }
+      // Clear the edge carrying the divider first. A top band also touches
+      // both side edges; trimming all three would needlessly cut the artwork.
+      const side = Object.keys(dirty).filter(key => dirty[key] && boundaryTrim[key] < edgeLimit)
+        .sort((a, b) => dirty[b] - dirty[a])[0];
+      if (!side) break;
+      boundaryTrim[side]++;
+      if (side === 'left') { clean.left++; clean.width--; }
+      else if (side === 'right') clean.width--;
+      else if (side === 'top') { clean.top++; clean.height--; }
+      else clean.height--;
     }
     const cropWidth = Math.min(clean.width, Math.floor(clean.height * ratio)), cropHeight = Math.min(clean.height, Math.floor(clean.width / ratio));
     const rect = { left: clean.left + Math.floor((clean.width - cropWidth) / 2), top: clean.top + Math.floor((clean.height - cropHeight) / 2), width: cropWidth, height: cropHeight };

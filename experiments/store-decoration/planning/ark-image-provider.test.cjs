@@ -55,3 +55,17 @@ test('image recovery keeps provider-specific URL rules; tests block any accident
   assert.equal(calls, 0);
   assert.throws(() => fetch('https://ark.cn-beijing.volces.com/api/v3/images/generations'), /Tests forbid external/);
 });
+test('budget exhaustion and duplicate attempts block before a paid request; uncertain calls keep their reservation',async t=>{
+ const f=setup(t);let calls=0;
+ for(let i=1;i<=6;i++)fs.writeFileSync(path.join(f.folder,`structure-${i}-attempt-1-call.json`),JSON.stringify({reservedFen:78,status:'transport-unknown'}));
+ await assert.rejects(generateSheet(f.folder,f.plan,f.batch,2,{remainingBatches:2,fetcher:async()=>{calls++;}}),/预算上限/);
+ assert.equal(calls,0);
+ assert.equal(fs.existsSync(path.join(f.folder,'structure-1-attempt-2-call.json')),false);
+ await assert.rejects(generateSheet(f.folder,f.plan,f.batch,1,{fetcher:async()=>{calls++;}}),/已有记录/);
+ assert.equal(calls,0);
+ await assert.rejects(generateSheet(f.folder,f.plan,f.batch,3,{fetcher:async()=>{calls++;throw Error('uncertain');}}),/计费未确认/);
+ assert.equal(calls,1);
+ assert.equal(require('./image-budget.cjs').readBudget(f.folder).reservedFen,498);
+ await assert.rejects(generateSheet(f.folder,f.plan,f.batch,4,{fetcher:async()=>{calls++;}}),/预算上限/);
+ assert.equal(calls,1);
+});

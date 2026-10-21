@@ -66,11 +66,12 @@ function visualSkillInput(profile, stage) {
   } };
 }
 function generationReferenceIds(profile) {
-  return [...new Set([...(profile?.visualSkill?.referenceIds||[]),...(profile?.studio?.version>=2 && usesPageDirection(profile)?profile.visualSkill.pageReferenceIds||[]:[])])];
+  return [...new Set([...(profile?.visualSkill?.referenceIds||[]),...(profile?.studio?.version>=2 && usesPageDirection(profile)?profile.visualSkill.pageReferenceIds||[]:[]),...(profile?.studio?.version>=3?['original']:[])])];
 }
 function referenceMetadata(profile, {includePage=false}={}) {
   if (!usesVisualSkill(profile)) return [];
   return (includePage?generationReferenceIds(profile):profile.visualSkill.referenceIds).map((id, index) => {
+    if(id==='original'&&profile.studio?.version>=3)return {id,focus:'依据本店商品、主题和逐图构图原创，不套用案例像素。',role:'原创设计；不附参考图片'};
     const ref = catalog.references.find(item => item.id === id);
     if (!ref) throw Error(`视觉参考资料缺失：${id}`);
     const page=profile.visualSkill.pageReferenceIds?.includes(id);
@@ -92,7 +93,7 @@ async function prepareReferenceImage(ref) {
   return 'data:image/jpeg;base64,' + bytes.toString('base64');
 }
 async function prepareVisualReferences(profile, { includePage = false } = {}) {
-  const references = referenceMetadata(profile);
+  const references = referenceMetadata(profile).filter(ref=>ref.id!=='original');
   const pageReferences = includePage && usesPageDirection(profile) ? profile.visualSkill.pageReferenceIds.map((id, index) => {
     const ref = catalog.references.find(item => item.id === id);
     if (!ref) throw Error(`整页参考资料缺失：${id}`);
@@ -116,6 +117,7 @@ function batchVisualReferences(plan, batch, profile) {
   for (const [rowIndex, row] of batch.rows.entries()) for (const [columnIndex, assetId] of row.entries()) {
     const selection = plan.assets.find(asset => asset.id === assetId)?.visualReference;
     if (!selection || !available.has(selection.id)) throw Error(`素材 ${assetId} 缺少本任务有效的视觉参考，已停止，未自行选图。`);
+    if(selection.id==='original'&&profile.studio?.version>=3)continue;
     if (!chosen.has(selection.id)) {
       const { attachment, ...ref } = available.get(selection.id);
       chosen.set(selection.id, { ...ref, uses: [] });

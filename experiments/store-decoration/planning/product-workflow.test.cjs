@@ -181,7 +181,8 @@ test('JSON quote repair preserves wording but never fills truncated or missing c
   assert.deepEqual(parseJson(raw, run.folder, 'quote'), { application: '借鉴标题中"V 领开叉”与“回头率”的主题。' });
   const audit = JSON.parse(fs.readFileSync(path.join(run.folder, 'quote-parse-repair.json')));
   assert.equal(audit.insertedEscapes, 1); assert.equal(audit.modelRequests, 0);
-  for (const bad of ['{"application":"未完成', '{"application":', '{"application":"a" "extra":true}', '{"a":undefined}']) assert.throws(() => parseJson(bad), /JSON 格式/);
+  for (const bad of ['{"application":"未完成', '{"application":', '{"a":undefined}']) assert.throws(() => parseJson(bad), /JSON 格式/);
+  assert.deepEqual(parseJson('{"application":"a" "extra":true}'),{application:'a',extra:true});
   assert.deepEqual(parseJson('```json\n{"a":"escaped \\" text"}\n```'), { a: 'escaped " text' });
 });
 

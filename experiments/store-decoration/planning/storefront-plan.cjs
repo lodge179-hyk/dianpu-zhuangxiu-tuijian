@@ -24,6 +24,11 @@ function compileStorefront(brief, value, recognition, profile) {
     // Invalid slot counts cannot be compiled, but the substantive draft must
     // still reach the existing revision with all related delivery constraints.
     const structureIssues = [];
+    if(studio.version>=3){
+      const primary=content.modules.filter(m=>m.emphasis==='primary');
+      if(primary.length>1||primary.some(m=>!/^(poster|carousel|showcase)\./.test(m.type)))
+        structureIssues.push({path:'content.modules',reason:'主视觉最多选择一个有图片的海报、轮播或橱窗；其他模块省略emphasis或填support。'});
+    }
     content.modules.forEach((m, i) => {
       const entry = entries[m.type], count = m.visuals.length;
       if (count < entry.min || count > entry.max || m.type === 'showcase.three' && count % 3) structureIssues.push({
@@ -61,7 +66,9 @@ function compileStorefront(brief, value, recognition, profile) {
   }
   const designs = new Map(), categories = new Set(), assets = [], modules = [], tasks = [], decisions = [], copyIssues = [], referenceIssues = [], studioIssues=[];
   let layoutFeedback;
-  const focalModule=studio ? content.modules.find(m=>m.type.startsWith('carousel.') && (!editorial || m.type!=='carousel.small')) || content.modules.find(m=>m.type.startsWith('poster.')) || content.modules.find(m=>m.type.startsWith('showcase.')) || (editorial && content.modules.find(m=>m.type==='carousel.small')) : null;
+  const focalModule=studio?.version>=3
+    ? content.modules.find(m=>m.emphasis==='primary')||content.modules.find(m=>/^(poster|carousel|showcase)\./.test(m.type))
+    : studio ? content.modules.find(m=>m.type.startsWith('carousel.') && (!editorial || m.type!=='carousel.small')) || content.modules.find(m=>m.type.startsWith('poster.')) || content.modules.find(m=>m.type.startsWith('showcase.')) || (editorial && content.modules.find(m=>m.type==='carousel.small')) : null;
   for (const item of content.collection) {
     if (designs.has(item.id)) throw Error('款式编号重复：' + item.id + '，已保留方案。');
     if (!recognition.categories.includes(item.category)) {
@@ -120,7 +127,7 @@ function compileStorefront(brief, value, recognition, profile) {
         }))];
       }
       const mismatchedSignboard = entry.family === 'signboard' && !!visual.evidenceIds.length !== !!visual.visualPlan.designIds.length;
-      const graphicBanner=editorial && item.type==='carousel.small' && ['graphic','texture'].includes(visual.visualPlan.treatment) && !visual.evidenceIds.length && !visual.visualPlan.designIds.length;
+      const graphicBanner=editorial && require('./studio-visual-rules.cjs').allowsGraphicOnly(item.type,visual.visualPlan.treatment,studio.version) && !visual.evidenceIds.length && !visual.visualPlan.designIds.length;
       const emptyProductReferences = entry.family !== 'signboard' && !graphicBanner && (!visual.evidenceIds.length || !visual.visualPlan.designIds.length);
       if (mismatchedSignboard || emptyProductReferences) referenceIssues.push({
         path: `content.modules.${index}.visuals.${slotIndex}`, component: item.type,
@@ -143,7 +150,7 @@ function compileStorefront(brief, value, recognition, profile) {
       const aspect = Object.keys(aspectRatios).reduce((best, ratio) => Math.abs(Math.log(aspectRatios[ratio] / slot.aspect)) < Math.abs(Math.log(aspectRatios[best] / slot.aspect)) ? ratio : best);
       const signboard = entry.family === 'signboard';
       const id = signboard ? 'identity-bg' : studio ? item===focalModule && slotIndex===0 ? 'overview' : `story-${assets.length+1}` : assets.some(a => a.id === 'overview') ? `story-${assets.length + 1}` : 'overview';
-      const role = signboard || graphicBanner ? 'atmosphere' : entry.family === 'navigation' ? 'category' : entry.family === 'showcase' ? 'product' : id === 'overview' ? 'hero' : visual.visualPlan.camera === 'macro' ? 'detail' : 'scene';
+      const role = signboard || graphicBanner ? 'atmosphere' : entry.family === 'navigation' ? 'category' : studio?.version>=3&&id==='overview'?'hero':entry.family === 'showcase' ? 'product' : id === 'overview' ? 'hero' : visual.visualPlan.camera === 'macro' ? 'detail' : 'scene';
       const hasCopy = !!(visual.copy.heading || visual.copy.body);
       const missingCopyPlacement = hasCopy && visual.copy.placement === 'none';
       let copyNeedsReview = missingCopyPlacement;

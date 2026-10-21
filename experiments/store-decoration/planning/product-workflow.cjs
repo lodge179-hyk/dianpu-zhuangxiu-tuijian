@@ -135,9 +135,12 @@ async function generateRemaining(run, save, { fetcher, regenerate = false } = {}
       let bytes = regenerate ? null : await recoverSheet(run.folder, batch, attempt, { fetcher });
       if (!bytes) {
         attempt++; run.state.generationAttempts[batch.id] = attempt;
-        run.state.imageGenerationCallsByThisTool++;
         save(run.folder, run.state);
-        bytes = await generateSheet(run.folder, run.state.plan, batch, attempt, { fetcher });
+        const remainingBatches=run.state.batches.filter(b=>!b.rows.flat().every(id=>run.state.filledAssets.includes(id))
+          && (regenerate || !fs.existsSync(path.join(run.folder,`${b.id}-attempt-${run.state.generationAttempts[b.id]||0}-image.json`)))).length;
+        bytes = await generateSheet(run.folder, run.state.plan, batch, attempt, { fetcher, remainingBatches:Math.max(1,remainingBatches),
+          onRequest:()=>{run.state.imageGenerationCallsByThisTool=(run.state.imageGenerationCallsByThisTool||0)+1;
+            run.state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);save(run.folder,run.state);} });
       }
       run.state.generatedSheets = { ...(run.state.generatedSheets || {}), [batch.id]: attempt };
       setStage(run, 'cropping', `正在裁剪并填入 ${batch.id}`, save);
@@ -155,6 +158,8 @@ async function generateRemaining(run, save, { fetcher, regenerate = false } = {}
     run.state.generationFailure = { batchId: activeBatch, kind: error.phase || phase };
     setStage(run, 'generation-failed', '本次生图或裁剪未完成，已保留成功素材；没有自动重试', save);
   }
+  run.state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);
+  save(run.folder,run.state);
   return run.state;
 }
 async function productWorkflow(run, images, save, { fetcher, generate = true } = {}) {

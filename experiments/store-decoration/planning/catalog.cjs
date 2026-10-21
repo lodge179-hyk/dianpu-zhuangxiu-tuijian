@@ -6,7 +6,7 @@ const purposes = {
   signboard: '店铺身份。全页只能一个且位于第一位；未知数据留空，不编造会员或商品数。极简不使用背景图片。全屏仅在确有沉浸式展示需要时考虑。',
   navigation: '品类入口。只有可辨识的不同品类才使用；四列四项、五列五项，都是一行。圆形裁剪需要主体居中。',
   poster: '展示系列、搭配或主题。单列一张；组合三图主次分明；图中不包含平台 UI。',
-  carousel: '主视觉或横幅，预览只显示一帧，没有指示点。小图约3:1、中图4:3、大图3:4。',
+  carousel: '主视觉或横幅，1至5张同尺寸图片可轮播；多帧不增加纵向高度。小图约3:1、中图4:3、大图3:4。',
   showcase: '商品橱窗。用于展示品类示意，不能把示意商品当作真实在售 SKU，价格留空。',
   text: '公告或段落衔接。只用已知事实与中性设计文案；不编造优惠、销量、功效、配送承诺。',
 };
@@ -14,13 +14,14 @@ const catalogEntries = Object.entries(styles).map(([type, style]) => {
   let slots = style.nodes.filter(n => n.tag === 'IMG' && !/cart|icon/i.test(n.name)).map(n => n.rect);
   if (type === 'poster.single') slots = slots.slice(0, 1);
   if (type === 'navigation.five') slots = slots.slice(0, 5);
+  if (type.startsWith('carousel.')) slots = Array.from({length:5},()=>slots[0]);
   if (type.startsWith('signboard.')) {
     const background = style.nodes.find(n => n.name === 'DecorateSignboard_banner.1' || n.name === 'SignboardSwiper_image.1');
     slots = type === 'signboard.minimal' ? [] : [type === 'signboard.default' ? [0, 0, 483, 258] : background.rect];
   }
   const family = type.split('.')[0];
   const max = slots.length;
-  const min = family === 'text' || type === 'signboard.minimal' ? 0 : type === 'showcase.three' ? 3 : type.endsWith('.sliding') ? 2 : max;
+  const min = family === 'text' || type === 'signboard.minimal' ? 0 : family === 'carousel' ? 1 : type === 'showcase.three' ? 3 : type.endsWith('.sliding') ? 2 : max;
   const props = z.object({
     assetIds: z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/)).min(min).max(max),
     text: z.string().max(family === 'text' ? 180 : 0),

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
-const { writeJson, batchSize, recoverSheet } = require('./qwen-provider.cjs');
+const { writeJson, recoverSheet } = require('./qwen-provider.cjs');
 const { prepareGenerationReferences } = require('./visual-skill.cjs');
 
 const MODEL = 'doubao-seedream-5-0-pro-260628';
@@ -12,12 +12,12 @@ function publicImageSettings(env = process.env) {
   const c = imageSettings(env);
   return { imageConfigured: !!c.key && c.model === MODEL, imageProvider: '火山引擎', imageModel: c.model, imageConfigurationError: c.model !== MODEL ? '请将 ARK_IMAGE_MODEL 配置为 ' + MODEL : !c.key ? '请配置 ARK_API_KEY' : null };
 }
-async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch } = {}) {
+async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch, remainingBatches = 1, onRequest = () => {} } = {}) {
   const c = imageSettings();
   if (c.model !== MODEL) throw Error('本流程使用原来的火山 Seedream 5 Pro，请将 ARK_IMAGE_MODEL 配置为 ' + MODEL + '。未调用其他模型。');
   if (!c.key) throw Error('尚未配置 ARK_API_KEY，未发起生图。');
   const stage = `${batch.id}-attempt-${attempt}`;
-  const body = { model: c.model, prompt: batch.prompt, size: batchSize(plan, batch).replace('*', 'x'), stream: false, response_format: 'b64_json', watermark: false };
+  const body = { model: c.model, prompt: batch.prompt, stream: false, response_format: 'b64_json', watermark: false };
   const visual = await prepareGenerationReferences(folder, batch.visualReferences);
   const images = [...visual.images];
   const products = await require('./product-references.cjs').prepareProductReferences(folder,batch,images.length);
@@ -73,10 +73,16 @@ async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch } =
     body.prompt = referenceGuide + '\n\n' + batch.prompt;
   }
   if(products.records.length)body.prompt = '【保真原图，最高商品身份依据】\n'+products.records.map(r=>`附件${r.attachment}是用户上传的第${r.imageIndex}张原图。${r.products.map(p=>p.evidenceId+'：'+p.description).join('；')}。只取指定商品外观，不取截图UI、价格或无关背景；不要替换成视觉案例中的商品。`).join('\n')+'\n\n'+body.prompt;
+  // Reserve synchronously with the call audit before any network request.
+  // Uncertain/failed requests remain reserved; no optimistic refund or auto retry.
+  if(fs.existsSync(path.join(folder,`${stage}-call.json`)))throw Error('此图片请求已有记录，请继续恢复已有结果，不能覆盖计费记录。');
+  const allocation=require('./image-budget.cjs').allocateRequest(folder,plan,batch,images.length,remainingBatches);
+  body.size=allocation.size;
   fs.writeFileSync(path.join(folder, `${stage}-prompt.txt`), body.prompt);
   writeJson(folder, `${stage}-settings.json`, { provider: 'volcengine', model: c.model, size: body.size, stream: false, response_format: body.response_format, watermark: false, referenceBatchId: batch.referenceBatchId, visualReferences:visual.records, previousSheetAttachment, inputImageCount:images.length, backgroundGuidance:batch.backgroundGuidance, preserveProducts:!!batch.studio?.options.preserveProducts, productReferences:products.records.length ? products.records : '创意示意模式；未附上传商品原图' });
-  const record = { provider: 'volcengine', stage, model: c.model, startedAt: new Date().toISOString(), requestAttempts: 1, automaticRetries: 0, status: 'started' };
+  const record = { provider: 'volcengine', stage, model: c.model, ...allocation, startedAt: new Date().toISOString(), requestAttempts: 1, automaticRetries: 0, status: 'started' };
   const audit = `${stage}-call.json`, start = Date.now(); writeJson(folder, audit, record);
+  onRequest();
   let response, raw;
   try {
     response = await fetcher(c.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${c.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(600000) });

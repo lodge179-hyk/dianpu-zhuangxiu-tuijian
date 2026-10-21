@@ -74,7 +74,7 @@ async function materialsZip(folder, state, { includePreview = false } = {}) {
     modules.push({ order: index + 1, id: module.id, type: module.type, name, purpose: module.purpose, text: copy, ...(module.story ? { story: module.story } : {}), ...(module.narrative ? { narrative: module.narrative } : {}), images });
   });
   // Explicit allowlist: original uploads, model responses and local config never enter the archive.
-  addText('店铺预览/shop.html', fs.readFileSync(path.join(folder, 'shop.html'), 'utf8'));
+  addText('店铺预览/shop.html', require('./preview.cjs').enhancePreview(fs.readFileSync(path.join(folder, 'shop.html'), 'utf8'),state));
   for (const [id, asset] of assets) addImage(`店铺预览/assets/${id}.png`, asset.bytes);
   addImage('店铺预览/assets/avatar.png', fs.readFileSync(path.join(folder, 'assets/avatar.png')));
   if (includePreview) {

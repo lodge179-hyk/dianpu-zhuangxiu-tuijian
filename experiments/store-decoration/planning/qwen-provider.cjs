@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
-const { jsonrepair } = require('jsonrepair');
 
 function settings(env = process.env) {
   const base = (env.PLANNER_DASHSCOPE_BASE_URL || (env.DASHSCOPE_WORKSPACE_ID ? `https://${env.DASHSCOPE_WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com` : 'https://dashscope.aliyuncs.com')).replace(/\/$/, '');
@@ -29,17 +28,8 @@ function parseJson(text, folder, stage) {
   const source = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try { return JSON.parse(source); } catch {}
   try {
-    const fixed = jsonrepair(source);
-    // Accept only inserted quote escapes. Never complete truncated JSON or invent missing values.
-    let i = 0, inserted = 0;
-    for (let j = 0; j < fixed.length; j++) {
-      if (fixed[j] === source[i]) { i++; continue; }
-      if (fixed[j] === '\\' && fixed[j + 1] === '"' && source[i] === '"') { inserted++; continue; }
-      throw Error('Unsupported repair');
-    }
-    if (i !== source.length || !inserted) throw Error('Unsupported repair');
-    const value = JSON.parse(fixed);
-    if (folder && stage) writeJson(folder, `${stage}-parse-repair.json`, { method: 'escape-interior-quotes-only', insertedEscapes: inserted, modelRequests: 0 });
+    const {value,...repair}=require('./json-syntax.cjs').repairSyntax(source);
+    if (folder && stage) writeJson(folder, `${stage}-parse-repair.json`, { ...repair, modelRequests: 0 });
     return value;
   } catch { throw Error('模型返回的 JSON 格式不正确或内容被截断，原始文本已保存；没有自动重试。'); }
 }
@@ -91,7 +81,7 @@ async function ask(folder, stage, system, input, { images = [], search = false, 
     if (search || !Number.isFinite(temperature) || temperature < 0 || temperature >= 2) throw Error('识别采样参数无效，尚未请求模型。');
     parameters.temperature = temperature;
   }
-  if (temperature !== undefined || !jsonMode) writeJson(folder, `${stage}-settings.json`, { model: c.vision, parameters, inputImageCount: images.length, outputMode: jsonMode ? 'json_object' : 'prompt-json' });
+  if (!search) writeJson(folder, `${stage}-settings.json`, { model: c.vision, parameters, inputImageCount: images.length, outputMode: jsonMode ? 'json_object' : 'prompt-json' });
   return call(folder, stage, search ? c.search : c.vision, { input: { messages }, parameters }, { textOnly: search, fetcher });
 }
 async function askJson(...args) {

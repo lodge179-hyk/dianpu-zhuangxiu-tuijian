@@ -109,7 +109,7 @@ function createCampaignVisualSchema({nativeComposition=false,allowEmptyDesigns=f
   return z.preprocess(value => fieldAliases(value, { picture: 'description' }), campaignVisualFields.extend({
     // Studio includes subject, source designs, camera and layout separately.
     // A concise picture can be complete; character count is not design quality.
-    ...(nativeComposition?{picture:z.string().trim().min(1).max(600)}:{}),
+    ...(nativeComposition?{picture:z.string().trim().min(1).max(600),camera:z.string().trim().min(1).max(80),difference:z.string().trim().max(160).default('')}:{}),
     ...(allowEmptyDesigns?{designIds:z.array(z.string().regex(/^design-[1-9]\d*$/)).max(6)}:{}),
   }));
 }

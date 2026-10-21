@@ -13,6 +13,7 @@ function updateSummary(){
  const mode=config.studio.modes.find(m=>m.id===$('generation-mode').value),o=options();
  const style=o.styleId==='auto'?'AI 推荐':mode.styles.find(s=>s.id===o.styleId)?.name||'AI 推荐';
  $('creation-summary').textContent=`${mode.name} · ${style} · ${o.preserveProducts?'保留原商品':'创意示意'}`;
+ $('style-description').textContent=o.styleId==='auto'?'根据商品选择构图、配色和浏览方式。':mode.styles.find(s=>s.id===o.styleId)?.description||'';
  $('module-summary').textContent=`${o.modules.length} 项必含，其余由 AI 搭配`;
  $('fidelity-description').textContent=o.preserveProducts?'原图用于生成，保留款式与结构；重绘细节需核对。':'保持经营方向，允许设计同类新款。';
  $('clear-images').disabled=busy||exporting||(!selectedImages.length&&!uploadPending);
@@ -23,7 +24,7 @@ function renderStyles(selected='auto'){
  const styles=[{id:'auto',name:'AI 推荐',colors:['#E8EDDC','#D4DFC6','#B0C3A1'],description:'结合商品，自动确定设计方向'},...mode.styles];
  if(!styles.some(s=>s.id===selected))selected='auto';
  $('style-options').replaceChildren();
- for(const style of styles){const label=el('label',undefined,'style-option'),radio=el('input'),swatch=el('span',undefined,'style-swatch');radio.type='radio';radio.name='style';radio.value=style.id;radio.checked=style.id===selected;radio.onchange=updateSummary;for(const color of style.colors){const part=el('i');part.style.backgroundColor=color;swatch.append(part);}label.append(radio,swatch,el('strong',style.name),el('small',style.description));$('style-options').append(label);}
+ for(const style of styles){const label=el('label',undefined,'style-option'),radio=el('input'),swatch=el('span',undefined,'style-swatch');radio.type='radio';radio.name='style';radio.value=style.id;radio.checked=style.id===selected;radio.onchange=updateSummary;for(const color of style.colors){const part=el('i');part.style.backgroundColor=color;swatch.append(part);}label.title=style.description;label.append(radio,swatch,el('strong',style.name));$('style-options').append(label);}
  updateSummary();
 }
 function renderModules(selected=config.studio.defaults.modules){
@@ -74,27 +75,33 @@ $('studio-form').onsubmit=async e=>{
  catch(error){lock(false);notice('form-error',error.message,true);}
 };
 function fitPreview(){if($('preview-panel').classList.contains('hidden'))return;const width=Math.min(483,$('preview-canvas').clientWidth),scale=width/483;const height=Math.ceil((current?.layout?.height||0)*scale);$('preview-stage').style.width=width+'px';$('preview-stage').style.height=height+'px';$('frame').style.transform=`scale(${scale})`;}
-new ResizeObserver(fitPreview).observe($('preview-canvas'));$('frame').onload=fitPreview;
+function updatePreview(){const state=current;if(!state?.plan)return;try{$('frame').contentWindow.storefrontPreview?.update({
+ id:state.id,filledAssets:state.filledAssets||[],active:state.status==='generating',failed:!!state.generationError,
+ versions:Object.fromEntries((state.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,state.assetRevisions?.[id]||state.generatedSheets?.[b.id]||1]))),
+});}catch{/* A new frame will receive its state on load. */}}
+new ResizeObserver(fitPreview).observe($('preview-canvas'));$('frame').onload=()=>{fitPreview();updatePreview();};
 function status(text,error=false){visible('status-card',!!text);$('status-card').classList.toggle('error',error);$('status').textContent=error?'本次创作尚未完成':text;visible('error-details',error);$('error-message').textContent=error?text:'';}
 function recovery(label,url,body){const b=el('button',label,'primary');b.onclick=async()=>{if(busy||exporting)return;lock(true);try{show(await api(url,{method:'POST',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})}));}catch(e){lock(false);status(e.message,true);}};$('recovery').append(b);return b;}
 function show(state){
  current=state;clearTimeout(poll);storage.set('store-planning-run',state.id);history.replaceState(null,'','?run='+state.id);
  const pending=['planning','generating'].includes(state.status),total=state.plan?.assets.length||0,filled=state.plan?.assets.filter(a=>state.filledAssets?.includes(a.id)).length||0,complete=state.status==='ready'&&total>0&&filled===total&&!state.generationError;
  const studio=state.visualProfile?.studio||state.plan?.studio;
- visible('empty-preview',false);visible('run-info',true);$('run-info').textContent=studio?`${config.studio.modes.find(m=>m.id===studio.mode)?.name||studio.mode} · ${studio.style.name} · ${studio.options.preserveProducts?'商品保真':'创意示意'}${state.plan?' · '+state.plan.modules.length+' 个模块':''}`:'已保存的历史方案 · 保留原有设计规则';
+ visible('empty-preview',false);visible('run-info',true);$('run-info').textContent=studio?`${config.studio.modes.find(m=>m.id===studio.mode)?.name||studio.mode} · ${studio.style.name} · ${studio.options.preserveProducts?'商品保真':'创意示意'}`:'已保存的历史方案 · 保留原有设计规则';
  $('result-title').textContent=state.plan?.shop.name||'正在创作你的店铺';$('result-badge').textContent=complete?'已完成':pending?'创作中':state.status==='needs-input'?'需要补图':'待继续';
- visible('progress',true);const stage=complete?3:['generating','cropping','generation-failed'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style','planned'].includes(state.workflow?.stage)?1:0;
+ visible('progress',!complete);const stage=complete?3:['generating','cropping','generation-failed'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style','planned'].includes(state.workflow?.stage)?1:0;
  for(const n of document.querySelectorAll('[data-stage]')){n.classList.toggle('active',Number(n.dataset.stage)===stage);n.classList.toggle('done',Number(n.dataset.stage)<stage);}
- $('progress-message').textContent=complete?'整店已组装，可以浏览并下载。':state.workflow?.label||'正在准备商品资料…';$('asset-progress').textContent=total?`素材完成 ${filled} / ${total}${state.batches?.length?' · 共 '+state.batches.length+' 批':''}`:'规划阶段会确定章节、构图与素材数量。';
+ $('progress-message').textContent=complete?'整店已完成，可以浏览并下载。':pending?(total?'图片正在陆续完成，可先浏览已完成部分。':'正在理解商品与设计整页…'):'已保存当前进度';$('asset-progress').textContent=total?`${filled} / ${total} 张已完成`:'';
+ $('generation-progress').max=total||1;$('generation-progress').value=filled;visible('generation-progress',total>0&&!complete);
+ $('budget-status').textContent=state.imageBudget?`本套图片预算已占用 ¥${(state.imageBudget.reservedFen/100).toFixed(2)} / ¥5`:'';visible('budget-status',!!state.imageBudget);
  $('recovery').replaceChildren();$('recovery-note').textContent='';status('');lock(pending);
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请在左侧生成新方案。';}
  if(state.status==='needs-input'){status(state.workflow?.label||'请补充更清楚的商品图片。',true);$('recovery-note').textContent='调整左侧图片后，再生成新方案。';}
- if(state.status==='ready'&&total>filled){if(state.generationError)status(state.generationError,true);else status('已保留完成的素材，可以继续剩余部分。');recovery('继续未完成素材','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='优先复用已保存的总图；尚未生成的部分会继续调用模型。';if(state.generationFailure&&state.generationFailure.kind!=='generation'){recovery('重新生成未完成批次','/api/runs/'+state.id+'/generate',{regenerate:true}).className='';$('recovery-note').textContent+=' 原总图无法处理时可重新生成，会再次计费；已完成批次保留。';}}
- const preview=!!state.preview&&!!state.layout&&filled>0;visible('preview-panel',preview);
- if(preview){$('frame').style.height=Math.ceil(state.layout.height)+'px';const key=state.id+':'+filled+':'+JSON.stringify(state.generatedSheets||{})+':'+JSON.stringify(state.importedBatches||[]);if(key!==previewKey){previewKey=key;$('frame').src=state.preview+'?v='+encodeURIComponent(key);}$('open-preview').href=state.preview;requestAnimationFrame(fitPreview);}
- $('page-size').textContent=state.layout?`${state.plan.modules.length} 个模块 · ${Math.round(state.layout.height)} px 长页`:'上下滚动浏览整店';
- $('page-outline').replaceChildren(el('p','页面目录'));
- if(preview)for(const [i,m] of state.plan.modules.entries()){const b=el('button',`${String(i+1).padStart(2,'0')}  ${m.narrative?.chapter||m.purpose}`);b.type='button';b.title=m.purpose;b.onclick=()=>{const section=$('frame').contentDocument?.getElementById(m.id);if(section)$('preview-canvas').scrollTo({top:section.offsetTop*Math.min(483,$('preview-canvas').clientWidth)/483,behavior:'smooth'});};$('page-outline').append(b);}
+ if(state.status==='ready'&&total>filled){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');if(state.generationFailure?.kind!=='budget')recovery(filled?'继续未完成素材':'开始生成图片','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='已有结果会保留。';if(state.generationFailure&&state.generationFailure.kind==='crop'){recovery('重新生成未完成批次','/api/runs/'+state.id+'/generate',{regenerate:true}).className='';$('recovery-note').textContent+=' 重新生成会计入本套图片预算。';}}
+ const preview=!!state.preview&&!!state.layout;visible('preview-panel',preview);
+ if(preview){$('frame').style.height=Math.ceil(state.layout.height)+'px';const key=state.id+':'+state.plan.modules.map(m=>m.id).join(',');if(key!==previewKey){previewKey=key;$('frame').src=state.preview+'?v='+encodeURIComponent(key);}else updatePreview();$('open-preview').href=state.preview;requestAnimationFrame(fitPreview);}
+ $('page-size').textContent=state.layout?`${state.plan.modules.length} 个模块 · 上下滚动浏览`:'上下滚动浏览整店';
+ if($('page-outline').dataset.plan!==previewKey){$('page-outline').dataset.plan=previewKey;$('page-outline').replaceChildren(el('p','页面目录'));
+ if(preview)for(const [i,m] of state.plan.modules.entries()){const b=el('button',`${String(i+1).padStart(2,'0')}  ${m.narrative?.chapter||m.purpose}`);b.type='button';b.title=m.purpose;b.onclick=()=>{const section=$('frame').contentDocument?.getElementById(m.id);if(section)$('preview-canvas').scrollTo({top:section.offsetTop*Math.min(483,$('preview-canvas').clientWidth)/483,behavior:'smooth'});};$('page-outline').append(b);}}
  visible('download-actions',complete);renderBatches(state,complete);if(pending)poll=setTimeout(()=>refresh(state.id),2200);
 }
 function renderBatches(state,complete){

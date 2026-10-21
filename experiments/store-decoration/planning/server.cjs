@@ -216,6 +216,7 @@ const server = http.createServer(async (req, res) => {
         state.filledAssets = [...new Set([...state.filledAssets, ...report.crops.map(c => c.assetId)])];
         state.importedBatches = [...new Set([...state.importedBatches, batchId])];
         state.cropReports = { ...(state.cropReports || {}), [batchId]: report };
+        state.assetRevisions={...state.assetRevisions,...Object.fromEntries(report.crops.map(c=>[c.assetId,Date.now()]))};
         delete state.generationError;
         if (state.generationFailure?.batchId === batchId) delete state.generationFailure;
         if (state.workflow) state.workflow = { ...state.workflow, stage: state.plan.assets.every(a => state.filledAssets.includes(a.id)) ? 'complete' : 'planned', label: '已手动填入素材' };
@@ -228,6 +229,7 @@ const server = http.createServer(async (req, res) => {
       if (!fs.existsSync(file)) return json(res, 404, { error: '文件不存在' });
       const type = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }[path.extname(file)];
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'" });
+      if(fileMatch[2]==='shop.html')return res.end(require('./preview.cjs').enhancePreview(fs.readFileSync(file,'utf8'),load(fileMatch[1])));
       return fs.createReadStream(file).pipe(res);
     }
     return json(res, 404, { error: '入口不存在' });

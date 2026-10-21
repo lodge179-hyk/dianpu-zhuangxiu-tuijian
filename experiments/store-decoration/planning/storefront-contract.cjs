@@ -13,6 +13,7 @@ const chapterSchema = z.object({
   chapter: z.string().trim().min(1).max(40),
   message: z.string().trim().min(1).max(120),
   transition: z.string().trim().max(180).default(''),
+  emphasis: z.enum(['primary','support']).optional(),
 }).strict();
 // tone selects an existing palette, not a writing mood. The original prompt
 // omitted its enum, so saved responses contain "dramatic", "poetic" or "".
@@ -41,8 +42,21 @@ function normalizeStudioReference(value, available, parent) {
   }
   return ref;
 }
+function normalizeVisualPlanFields(visual) {
+  if (!visual || typeof visual !== 'object' || Array.isArray(visual)
+    || visual.visualPlan !== undefined || typeof visual.picture !== 'string' || !Array.isArray(visual.designIds)) return visual;
+  // These are the exact documented fields at the wrong level, not synonyms.
+  // Missing camera/treatment still fail validation; no creative values are added.
+  visual.visualPlan = {};
+  for (const key of ['picture', 'designIds', 'difference', 'camera', 'treatment', 'visualReference']) {
+    if (visual[key] === undefined) continue;
+    visual.visualPlan[key] = visual[key];
+    delete visual[key];
+  }
+  return visual;
+}
 function normalizeStudioContent(value, profile, evidence = []) {
-  if (profile?.studio?.version !== 2 || !value || !Array.isArray(value.modules)) return value;
+  if (!(profile?.studio?.version >= 2) || !value || !Array.isArray(value.modules)) return value;
   const content = structuredClone(value);
   const visualSkill = require('./visual-skill.cjs');
   const references = new Set(visualSkill.generationReferenceIds(profile));
@@ -65,17 +79,22 @@ function normalizeStudioContent(value, profile, evidence = []) {
     if (typeof m.type === 'string' && m.type.startsWith('text.') && m.visuals === undefined) m.visuals = [];
     for (const v of Array.isArray(m.visuals) ? m.visuals : []) {
       if (!v || typeof v !== 'object') continue;
+      normalizeVisualPlanFields(v);
+      // Some models place this documented field beside visualPlan. Preserve the
+      // explicit choice instead of silently dropping it and inheriting another.
+      if(v.visualPlan && v.visualPlan.visualReference===undefined && v.visualReference!==undefined)
+        v.visualPlan.visualReference=v.visualReference;
       const reference = v.visualPlan?.visualReference;
       if (v.visualPlan && (reference === undefined || reference && typeof reference === 'object' && !Array.isArray(reference) && !Object.keys(reference).length)) v.visualPlan.visualReference = structuredClone(content.reference);
       if (v.visualPlan) v.visualPlan.visualReference = normalizeStudioReference(v.visualPlan.visualReference, available, content.reference);
       if (v.copy && !['left','right'].includes(v.copy.placement)) delete v.copy.widthRatio;
-      const ids = v.evidenceIds, selected = v.visualPlan?.designIds;
+      const ids = v.evidenceIds === undefined ? [] : v.evidenceIds, selected = v.visualPlan?.designIds;
       if (!Array.isArray(ids) || !Array.isArray(selected)) continue;
       const misplaced = ids.filter(id => references.has(id));
       if (ids.length && !misplaced.length) continue;
       const sources = selected.map(sourceFor);
       const backdrop = typeof m.type === 'string' && (m.type.startsWith('signboard.')
-        || m.type === 'carousel.small' && ['graphic', 'texture'].includes(v.visualPlan.treatment));
+        || require('./studio-visual-rules.cjs').allowsGraphicOnly(m.type,v.visualPlan.treatment,profile.studio.version));
       if (sources.some(id => !id) || (!selected.length && !backdrop)) continue;
       const expected = [...new Set(sources)];
       const explicit = ids.filter(id => !references.has(id)).map(id => typeof id === 'string' && id.startsWith('design-') && selected.includes(id) ? sourceFor(id) : id);
@@ -102,7 +121,7 @@ function storefrontContentSchema(visualSchema, backdropSchema, { allowEmptyProdu
       evidenceIds: z.array(z.string().regex(/^(product|design)-[1-9]\d*$/)).min(minimumReferences).max(6),
       subject: z.string().trim().min(1).max(180), caption: z.string().trim().max(32).default(''),
       copy: (studio && studioVersion>=2?nativeModelCopySchema:modelCopySchema).default({ heading: '', body: '', placement: 'none', tone: 'base' }),
-      ...(studio ? { imageForm:z.enum(require('./studio-contract.cjs').imageForms.filter(f=>studioVersion>=2||f!=='still-life')) } : {}),
+      ...(studio ? { imageForm:studioVersion>=3?z.string().trim().min(1).max(80):z.enum(require('./studio-contract.cjs').imageForms.filter(f=>studioVersion>=2||f!=='still-life')) } : {}),
       visualPlan: schema,
     })).max(9),
   });
@@ -152,4 +171,4 @@ function storefrontPrompt(profile, { review = false } = {}) {
     '实际图片覆盖所有已确认品类，完整返回全部模块。程序只落实固定尺寸、编号与图片排字，不替你改写主题、编造款式或自动合并模块。',
   ].filter(Boolean).join('\n\n');
 }
-module.exports = { storefrontTypes, chapterSchema, storefrontContentSchema, storefrontPrompt, normalizeStudioContent };
+module.exports = { storefrontTypes, chapterSchema, storefrontContentSchema, storefrontPrompt, normalizeStudioContent, normalizeVisualPlanFields };
