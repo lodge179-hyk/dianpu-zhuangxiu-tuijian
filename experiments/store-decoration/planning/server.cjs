@@ -14,6 +14,7 @@ const { limits, recognitionPrompt, productWorkflow, generateRemaining, cachedRes
 const { publicSettings, redact, writeJson } = require('./qwen-provider.cjs');
 const { createVisualProfile, visualProfileFor } = require('./visual-profile.cjs');
 const { publicStudio } = require('./studio-config.cjs');
+const localEdits = require('./local-edits.cjs');
 const { validateBrief, manualBrief, exampleBrief, briefFromPlan, recommendPlan } = require('./structure.cjs');
 const { fillStructureExample } = require('./structure-example.cjs');
 let port = Number(process.env.PLANNER_PORT || 5182);
@@ -61,6 +62,7 @@ function safeError(error) {
 // A stopped planning request is never presented as still running after a restart.
 for (const id of fs.readdirSync(root)) {
   if (!/^[a-f0-9-]{36}$/.test(id)) continue;
+  try { localEdits.recoverInterrupted({id,folder:folderFor(id),state:load(id)},save); } catch(error) { console.error('局部修改恢复未完成：'+id+' '+safeError(error)); }
   try { const state = load(id); if (['planning', 'generating'].includes(state.status)) { const message = '上次任务被服务停止中断，结果与计费未确认；没有自动重新调用。'; state.status = state.plan ? 'ready' : 'failed'; if (state.plan) state.generationError = message; else state.error = message; if (state.workflow) state.workflow = { ...state.workflow, stage: 'interrupted', label: message }; save(folderFor(id), state); } } catch {}
 }
 const server = http.createServer(async (req, res) => {
@@ -69,7 +71,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.headers.origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(req.headers.origin)) return json(res, 403, { error: '来源不允许' });
     const url = new URL(req.url, `http://127.0.0.1:${port}`), pathname = decodeURIComponent(url.pathname);
     if (req.method === 'GET' && pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'index.html'))); }
-    if(req.method==='GET' && ['/studio.css','/studio.js'].includes(pathname)){
+    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js'].includes(pathname)){
       res.writeHead(200,{'Content-Type':pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       return res.end(fs.readFileSync(path.join(__dirname,pathname.slice(1))));
     }
@@ -179,6 +181,32 @@ const server = http.createServer(async (req, res) => {
       locks.add(id); planning = true; state.status = 'generating'; delete state.generationError; save(folderFor(id), state);
       json(res, 202, state);
       void generateRemaining({ id, folder: folderFor(id), state }, save, { regenerate: request.regenerate === true }).catch(error => { state.status = 'ready'; state.generationError = safeError(error); save(folderFor(id), state); }).finally(() => { locks.delete(id); planning = false; });
+      return;
+    }
+    const editMatch=pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/edits(?:\/([a-f0-9-]{36})\/(apply|restore))?$/);
+    if(req.method==='POST'&&editMatch){
+      const [,id,editId,action]=editMatch;
+      const request=JSON.parse((await body(req,32*1024)).toString('utf8'));
+      if(planning||locks.has(id))return json(res,409,{error:'当前有操作正在执行，请等待完成；没有重复调用。'});
+      const run={id,folder:folderFor(id),state:load(id)};
+      if(run.state.status!=='ready')throw Error('请等当前创作完成后再调整。');
+      if(!action){
+        if(!publicSettings().plannerConfigured)return json(res,503,{error:'理解修改需要配置百炼服务，未发起调用。'});
+        const {edit,existing}=localEdits.startEdit(run,request,save);if(existing)return json(res,200,run.state);
+        planning=true;locks.add(id);const completion=localEdits.planEdit(run,edit,save);json(res,202,run.state);
+        void completion.finally(()=>{planning=false;locks.delete(id);}).catch(error=>console.error(safeError(error)));
+      }else{
+        const edit=localEdits.loadEdit(run,editId);
+        if(action==='apply'){
+          if(edit.status==='applied')return json(res,200,run.state);
+          localEdits.assertApplicable(run,edit);
+          if(edit.changes.images.length&&!publicSettings().imageConfigured)return json(res,503,{error:'请检查图片服务配置，原作品保留。'});
+          planning=true;locks.add(id);const completion=localEdits.applyEdit(run,edit,save);json(res,202,run.state);
+          void completion.finally(()=>{planning=false;locks.delete(id);}).catch(error=>console.error(safeError(error)));
+        }else{
+          locks.add(id);try{localEdits.restoreEdit(run,edit,save);json(res,200,run.state);}finally{locks.delete(id);}
+        }
+      }
       return;
     }
     const runMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})$/);

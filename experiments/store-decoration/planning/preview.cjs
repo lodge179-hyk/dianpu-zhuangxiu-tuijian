@@ -5,7 +5,7 @@ function previewState(state) {
   return { id:state.id, assets:(state.plan?.assets||[]).map(a=>a.id), filledAssets:state.filledAssets||[],
     active:['planning','generating'].includes(state.status), failed:!!state.generationError,
     revision:JSON.stringify([state.generatedSheets||{},state.importedBatches||[]]),
-    versions:Object.fromEntries((state.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,state.assetRevisions?.[id]||state.generatedSheets?.[b.id]||1]))) };
+    versions:{...Object.fromEntries((state.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,state.assetRevisions?.[id]||state.generatedSheets?.[b.id]||1]))),...state.assetRevisions} };
 }
 function enhancePreview(html,state) {
   if(!state.plan)return html;

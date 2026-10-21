@@ -4,6 +4,7 @@
   const staticView=new URLSearchParams(location.search).has('static');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const slots=[],carousels=[];
+  let editing={enabled:false,moduleId:null,assetId:null};
   let state=initial;
   for(const img of document.querySelectorAll('img[src]')){
     const id=/assets\/([a-z][a-z0-9_-]*)\.png(?:\?|$)/.exec(img.getAttribute('src'))?.[1];
@@ -66,7 +67,20 @@
     }
     return Promise.all(waiting);
   };
-  window.storefrontPreview={update};
+  const editableSections=[...document.querySelectorAll('[data-kind]')];
+  const originalTabs=new Map(editableSections.map(s=>[s,s.getAttribute('tabindex')]));
+  const setEditing=next=>{
+    editing=next;document.documentElement.classList.toggle('preview-editing',!!next.enabled);
+    for(const section of editableSections){section.classList.toggle('preview-edit-selected',!!next.enabled&&section.id===next.moduleId);if(next.enabled)section.tabIndex=0;else{const tab=originalTabs.get(section);if(tab===null)section.removeAttribute('tabindex');else section.setAttribute('tabindex',tab);}}
+    for(const s of slots)s.holder.classList.toggle('preview-asset-selected',!!next.enabled&&s.id===next.assetId);
+    if(next.enabled&&next.assetId)for(const c of carousels){const i=c.slides.findIndex(s=>s.id===next.assetId);if(i>=0&&i!==c.index)c.show(i,false);}
+  };
+  const selectTarget=target=>{const section=target.closest('[data-kind]');if(!section)return;const asset=target.closest('[data-asset-id]');window.parent.postMessage({type:'storefront-select',runId:initial.id,moduleId:section.id,assetId:asset?.dataset.assetId||null},location.origin);};
+  if(!staticView&&window.parent!==window){
+    document.addEventListener('click',e=>{if(editing.enabled&&e.target.closest('[data-kind]')){e.preventDefault();e.stopPropagation();selectTarget(e.target);}},true);
+    document.addEventListener('keydown',e=>{if(editing.enabled&&(e.key==='Enter'||e.key===' ')&&e.target.matches('[data-kind]')){e.preventDefault();selectTarget(e.target);}});
+  }
+  window.storefrontPreview={update,setEditing};
   // Replacing src cancels the renderer's initial decode(). This preview owns
   // the new loads; an aborted old decode must not reject the ready promise.
   const ready=Promise.resolve(window.experimentReady).catch(()=>{});
@@ -78,7 +92,7 @@
         if(!document.hidden){
           const response=await fetch(`/api/runs/${encodeURIComponent(initial.id)}`);
           if(response.ok){const saved=await response.json();await update({...saved,active:['planning','generating'].includes(saved.status),failed:!!saved.generationError,
-            versions:Object.fromEntries((saved.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,saved.assetRevisions?.[id]||saved.generatedSheets?.[b.id]||1]))) });}
+            versions:{...Object.fromEntries((saved.batches||[]).flatMap(b=>b.rows.flat().map(id=>[id,saved.assetRevisions?.[id]||saved.generatedSheets?.[b.id]||1]))),...saved.assetRevisions} });}
         }
       }catch{/* Retain the preview and retry only this read-only status request. */}
       if((state.filledAssets||[]).length<initial.assets.length||state.active)setTimeout(refresh,4000);
@@ -86,7 +100,7 @@
     setTimeout(refresh,4000);
   }
   if(!staticView&&carousels.length)setInterval(()=>{
-    if(document.hidden||reduced.matches)return;
+    if(document.hidden||reduced.matches||editing.enabled)return;
     for(const c of carousels)if(c.visible&&c.slides.every(s=>s.loaded))c.show(c.index+1);
   },5000);
   reduced.addEventListener('change',()=>{if(reduced.matches)carousels.forEach(c=>c.finish?.());});

@@ -53,12 +53,13 @@ async function materialsZip(folder, state, { includePreview = false } = {}) {
   const platformSlots = plan.delivery === 'platform-slots-v1';
   const nativeCopy=plan.studio?.version>=2;
   const assetPlans = new Map(plan.assets.map(asset => [asset.id, asset]));
+  const locallyEdited=new Set((state.localEdits||[]).filter(e=>e.status==='applied').flatMap(e=>e.imageAssetIds||[]));
   const files = {}, modules = [], rows = [['模块顺序', '模块名称', '组件类型', '用途', '图片顺序', '素材文件', '原图尺寸', '导航名称或商品标题', '文字内容']];
   const addText = (name, content) => { files[name] = strToU8(content); };
   const addImage = (name, bytes) => { files[name] = [bytes, { level: 0 }]; };
   plan.modules.forEach((module, index) => {
     const name = module.story ? narrativeNames[module.story.layout] : families[module.type.split('.')[0]], directory = `模块素材/${number(index + 1)}-${name}`;
-    const copy = platformSlots ? module.props.text || module.props.assetIds.map(id => assetPlans.get(id).artwork).filter(Boolean).map(a => [a.heading, a.body].filter(Boolean).join('\n')).join('\n')
+    const copy = platformSlots ? module.props.text || module.props.assetIds.map(id => locallyEdited.has(id)?'此图片已局部调整，图内文字以当前素材为准。':assetPlans.get(id).artwork).filter(Boolean).map(a => typeof a==='string'?a:[a.heading, a.body].filter(Boolean).join('\n')).join('\n')
       : module.story ? [module.story.heading, module.story.body].filter(Boolean).join('\n') : module.props.text;
     const images = module.props.assetIds.map((id, slot) => {
       const asset = assets.get(id), file = `${directory}/${number(slot + 1)}-${id}.png`;
