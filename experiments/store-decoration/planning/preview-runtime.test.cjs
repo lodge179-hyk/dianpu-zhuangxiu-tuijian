@@ -99,3 +99,29 @@ test('downloaded file preview autoplays without floating controls or network acc
   assert.equal(await page.locator('[data-asset-id=two]').isVisible(),true);assert.deepEqual(network,[]);
  }finally{await browser.close();if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('carousel moves two panels horizontally, wraps smoothly and settles rapid input without stale slides',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const page=await browser.newPage(),ids=['one','two','three'];
+  const html=renderPage({modules:[{id:'hero',type:'carousel.small',content:{images:ids.map(id=>({src:`assets/${id}.png`}))},options:{}}]}).html;
+  const color=await sharp({create:{width:120,height:40,channels:3,background:'#98b4a7'}}).png().toBuffer();
+  await page.route('http://slide.test/**',route=>route.fulfill(route.request().resourceType()==='image'?{body:color,contentType:'image/png'}:{body:enhancePreview(html,{id:'slide',plan:{assets:ids.map(id=>({id}))},filledAssets:ids,status:'ready'}),contentType:'text/html'}));
+  await page.goto('http://slide.test/?offline');await page.evaluate(()=>window.experimentReady);
+  await page.locator('#hero').focus();await page.keyboard.press('ArrowRight');
+  const midway=await page.evaluate(()=>{
+   const slides=[...document.querySelectorAll('.preview-slot')];
+   for(const el of slides)for(const a of el.getAnimations()){a.pause();a.currentTime=280;}
+   return slides.slice(0,2).map(el=>new DOMMatrix(getComputedStyle(el).transform).m41);
+  });
+  assert.ok(midway[0]<0&&midway[0]>-483);assert.ok(midway[1]>0&&midway[1]<483,'incoming panel must travel, not jump to final position');
+  await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('[data-asset-id=one]').getAttribute('aria-hidden'),'false');
+  await page.evaluate(()=>document.querySelectorAll('.preview-slot').forEach(el=>el.getAnimations().forEach(a=>a.finish())));
+  await page.waitForFunction(()=>[...document.querySelectorAll('.preview-slot')].filter(el=>!el.hidden).length===1);
+  assert.equal(await page.locator('[data-asset-id=one]').isVisible(),true);
+  await page.keyboard.press('ArrowLeft');await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>[...document.querySelectorAll('.preview-slot')].every(el=>el.getAnimations().length===0));
+  assert.equal(await page.locator('[data-asset-id=three]').isVisible(),true);assert.equal(await page.locator('.preview-carousel-controls').count(),0);
+ }finally{await browser.close();}
+});

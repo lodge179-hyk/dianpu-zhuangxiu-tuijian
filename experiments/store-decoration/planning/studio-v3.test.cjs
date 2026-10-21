@@ -44,6 +44,26 @@ function page(types){
  collection:[{id:'design-1',category:'手袋',appearance:'圆弧包体与短提手'}],
  modules:types.map(([type,count])=>({type,chapter:'内容'+(++n),message:'展示有区别的造型关系',visuals:Array.from({length:count},visual),...(type.startsWith('text.')?{text:'探索不同搭配'}:{})}))}};
 }
+test('all three non-fullscreen signboards preserve their choice, image geometry and renderable identity',()=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']});
+ const {compose}=require('./compose.cjs'),fs=require('fs'),path=require('path'),os=require('os');
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),'studio-signboards-'));
+ try{
+  for(const [type,count,aspect]of [['signboard.default',1,'483:258'],['signboard.classic',1,'483:224'],['signboard.minimal',0,null]]){
+   const value=page([[type,count],...Array(12).fill(['poster.single',1])]);
+   if(count){const v=value.content.modules[0].visuals[0];v.evidenceIds=[];v.visualPlan.designIds=[];v.visualPlan.treatment='texture';v.visualPlan.picture='上部形成弧线光影，下方保持安静，不绘制平台名称或控件。';}
+   const {skeleton}=compileCreative(value,recognition,profile),plan={...skeleton.plan,campaign:{reference:value.content.reference,collection:value.content.collection}};
+   plan.assets.forEach(a=>{const task=skeleton.tasks.find(t=>t.id===a.id);a.prompt=task.visualPlan.picture;a.designIds=task.visualPlan.designIds;});
+   assert.equal(plan.modules[0].type,type);assert.equal(plan.modules[0].props.assetIds.length,count);
+   const identity=plan.assets.find(a=>a.id==='identity-bg');if(count){assert.equal(identity.aspect,aspect);assert.equal(identity.direction.role,'atmosphere');}else assert.equal(identity,undefined);
+   const batches=buildBatches(plan,[],profile);assert.equal(batches.flatMap(b=>b.rows.flat()).filter(id=>id==='identity-bg').length,count);
+   const compiled=compose(folder,plan);assert.equal(compiled.plan.modules[0].type,type);
+   assert.match(fs.readFileSync(path.join(folder,'shop.html'),'utf8'),new RegExp('data-kind="'+type+'"'));
+  }
+  const forbidden=page([['signboard.fullscreen',1],...Array(12).fill(['poster.single',1])]);assert.throws(()=>compileCreative(forbidden,recognition,profile));
+ }finally{if(!path.resolve(folder).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(folder,{recursive:true,force:true});}
+});
+
 test('v3 accepts distinct page rhythms, multi-frame carousel, original art and non-enumerated image forms',()=>{
  const profile=createVisualProfile('bags',{modules:['signboard','carousel']});
  assert.equal(profile.studio.version,3);assert.ok(profile.designResearch.methods.length>=3);

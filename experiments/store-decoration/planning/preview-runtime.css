@@ -11,3 +11,4 @@
 @media(prefers-reduced-motion:reduce){.preview-skeleton{animation:none}.preview-slot>img.photo{transition:none}}
 
 [data-kind^="carousel."]{touch-action:pan-y}
+.preview-carousel{overflow:hidden}

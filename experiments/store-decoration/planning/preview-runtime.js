@@ -17,8 +17,22 @@
   for(const section of document.querySelectorAll('[data-kind^="carousel."]')){
     const slides=slots.filter(s=>section.contains(s.holder));if(slides.length<2)continue;
     section.setAttribute('aria-roledescription','轮播图');section.tabIndex=0;
-    const c={section,slides,index:0,visible:true};
-    const show=index=>{c.index=(index+slides.length)%slides.length;slides.forEach((s,i)=>{s.holder.hidden=i!==c.index;s.holder.setAttribute('aria-hidden',String(i!==c.index));});};
+    section.classList.add('preview-carousel');
+    const c={section,slides,index:0,visible:true,finish:null};
+    const show=(index,animate=true)=>{
+      c.finish?.();
+      const next=(index+slides.length)%slides.length,previous=c.index,direction=index>=previous?1:-1;
+      c.index=next;
+      const settle=()=>slides.forEach((s,i)=>{s.holder.hidden=i!==next;s.holder.setAttribute('aria-hidden',String(i!==next));});
+      settle();
+      if(!animate||staticView||reduced.matches||next===previous)return;
+      const outgoing=slides[previous].holder,incoming=slides[next].holder;
+      outgoing.hidden=false;
+      const timing={duration:560,easing:'cubic-bezier(.22,.61,.36,1)'};
+      const animations=[outgoing.animate([{transform:'translateX(0)'},{transform:`translateX(${-direction*100}%)`}],timing),incoming.animate([{transform:`translateX(${direction*100}%)`},{transform:'translateX(0)'}],timing)];
+      const finish=()=>{if(c.finish!==finish)return;c.finish=null;animations.forEach(a=>a.cancel());settle();};
+      c.finish=finish;Promise.all(animations.map(a=>a.finished)).then(finish,()=>{});
+    };
     if(!staticView){
       section.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(c.index+(e.key==='ArrowLeft'?-1:1));}});
       let start=null;
@@ -27,7 +41,7 @@
       section.addEventListener('pointercancel',()=>{start=null;});
       new IntersectionObserver(entries=>{c.visible=entries[0].isIntersecting;}).observe(section);
     }
-    c.show=show;show(0);carousels.push(c);
+    c.show=show;show(0,false);carousels.push(c);
   }
   for(const section of document.querySelectorAll('[data-kind$=".sliding"]'))section.classList.add('preview-scroll');
   const update=next=>{
@@ -75,4 +89,5 @@
     if(document.hidden||reduced.matches)return;
     for(const c of carousels)if(c.visible&&c.slides.every(s=>s.loaded))c.show(c.index+1);
   },5000);
+  reduced.addEventListener('change',()=>{if(reduced.matches)carousels.forEach(c=>c.finish?.());});
 })();
