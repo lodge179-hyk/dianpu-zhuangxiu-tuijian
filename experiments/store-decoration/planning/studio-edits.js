@@ -1,5 +1,5 @@
 (() => {
- let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='';
+ let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='',previewScroll=0;
  const drafts=new Map(),panel=$('edit-panel'),input=$('edit-instruction');
  const module=()=>current?.plan?.modules.find(m=>m.id===moduleId);
  const selectedAssets=()=>assetId?[assetId]:module()?.props.assetIds||[];
@@ -9,15 +9,15 @@
   const m=current?.plan?.modules.find(m=>m.id===id);if(!m||asset&&!m.props.assetIds.includes(asset))return;
   remember();moduleId=id;assetId=asset;draftKey=[current.id,id,asset||'all'].join(':');input.value=drafts.get(draftKey)||'';lastAttempt=null;renderKey='';
   setDetailsOpen($('edit-module-picker'),false);notice('edit-error','');render();
-  if(scroll){const section=$('frame').contentDocument?.getElementById(id);if(section)$('preview-canvas').scrollTo({top:section.offsetTop*Math.min(483,$('preview-canvas').clientWidth)/483,behavior:'smooth'});}
+  if(scroll&&innerWidth>800)scrollPreviewTo(id);
  }
  function selection(){try{$('frame').contentWindow.storefrontPreview?.setEditing({enabled:open,moduleId,assetId});}catch{}}
  function toggle(value){
   if(!current?.plan&&value)return;
-  remember();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
+  if(value&&!open)previewScroll=scrollY;remember();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
   $('edit-toggle').textContent=open?'结束调整':'局部调整';$('edit-toggle').setAttribute('aria-pressed',String(open));
   if(open&&!moduleId){const latest=[...(current.localEdits||[])].reverse()[0];if(latest)select(latest.moduleId,latest.assetIds.length===1?latest.assetIds[0]:null);}
-  render();selection();if(open)panel.scrollIntoView({block:'nearest',behavior:'smooth'});
+  render();selection();requestAnimationFrame(()=>{fitPreview();if(!open&&innerWidth<=800&&flowStep===3){if(moduleId)scrollPreviewTo(moduleId);else window.scrollTo({top:previewScroll});}});if(open)panel.scrollIntoView({block:'start',behavior:reduceMotion.matches?'instant':'smooth'});
  }
  function button(text,fn,cls='text-button'){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
  function render(){
@@ -89,7 +89,7 @@
   if(event.origin!==location.origin||event.source!==$('frame').contentWindow||event.data?.type!=='storefront-select'||event.data.runId!==current?.id||!open)return;
   select(event.data.moduleId,event.data.assetId||null);if(innerWidth<=800)panel.scrollIntoView({block:'start',behavior:'smooth'});
  });
- window.studioEdits={select,selection,isOpen:()=>open,sync(state){
+ window.studioEdits={select,selection,close:()=>{if(open)toggle(false);},isOpen:()=>open,sync(state){
   const changed=state?.id!==runId;
   if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;toggle(false);}
   $('edit-toggle').disabled=!state?.plan||state.status!=='ready'||!!state.activeLocalEdit||exporting;
