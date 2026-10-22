@@ -76,6 +76,14 @@ function normalizeStudioContent(value, profile, evidence = []) {
   };
   for (const m of content.modules) {
     if (!m || typeof m !== 'object') continue;
+    // chapter labels the outline/editor, not artwork or visible shop copy.
+    // An omitted label must not invalidate otherwise substantive module content.
+    // Reuse the existing component family name; never infer or rewrite its design.
+    if ((m.chapter == null || typeof m.chapter === 'string' && !m.chapter.trim())
+      && entries[m.type] && typeof m.message === 'string' && m.message.trim()) {
+      const family = require('./studio-config.cjs').families.find(f => f.id === entries[m.type].family);
+      if (family) m.chapter = family.name;
+    }
     if (typeof m.type === 'string' && m.type.startsWith('text.') && m.visuals === undefined) m.visuals = [];
     for (const v of Array.isArray(m.visuals) ? m.visuals : []) {
       if (!v || typeof v !== 'object') continue;

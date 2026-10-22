@@ -44,6 +44,21 @@ function page(types){
  collection:[{id:'design-1',category:'手袋',appearance:'圆弧包体与短提手'}],
  modules:types.map(([type,count])=>({type,chapter:'内容'+(++n),message:'展示有区别的造型关系',visuals:Array.from({length:count},visual),...(type.startsWith('text.')?{text:'探索不同搭配'}:{})}))}};
 }
+test('empty module chapter labels use existing family names without changing creative content or weakening validation',t=>{
+ const profile=createVisualProfile('bags',{modules:['signboard']}),value=page([['signboard.minimal',0],['text.single',0],['showcase.two',2],...Array(10).fill(['poster.single',1])]);
+ value.content.modules[0].chapter='保留原来的名称';
+ for(const [i,m]of value.content.modules.entries())if(i)m.chapter=[undefined,null,'',' \n\t '][i%4];
+ const before=structuredClone(value),{normalizeStudioContent}=require('./storefront-contract.cjs');
+ const normalized=normalizeStudioContent(value.content,profile),expected=structuredClone(value);
+ for(const m of expected.content.modules)if(m.chapter==null||!m.chapter.trim())m.chapter=require('./studio-config.cjs').families.find(f=>f.id===m.type.split('.')[0]).name;
+ assert.deepEqual(normalized,expected.content);assert.deepEqual(value,before,'normalization must not mutate the saved model response');
+ assert.deepEqual(compileCreative(value,recognition,profile),compileCreative(expected,recognition,profile));
+ assert.ok(compileCreative(value,recognition,profile,{draft:true}).skeleton,'usable draft must progress to normal review');
+ const dir=temporary(t);fs.writeFileSync(path.join(dir,'content-call.json'),JSON.stringify({status:'completed',finishReason:'stop'}));fs.writeFileSync(path.join(dir,'content-response.txt'),JSON.stringify(value));
+ assert.ok(require('./stage-cache.cjs').cachedStage(dir,'content',v=>compileCreative(v,recognition,profile,{draft:true})),'continuation must reuse the saved response without a replacement model call');
+ for(const chapter of [7,{},'长'.repeat(41)]){const invalid=structuredClone(value);invalid.content.modules[1].chapter=chapter;assert.throws(()=>compileCreative(invalid,recognition,profile),/chapter/);}
+ const missingCopy=structuredClone(value);delete missingCopy.content.modules[1].text;assert.throws(()=>compileCreative(missingCopy,recognition,profile),/text/);
+});
 test('all three non-fullscreen signboards preserve their choice, image geometry and renderable identity',()=>{
  const profile=createVisualProfile('bags',{modules:['signboard']});
  const {compose}=require('./compose.cjs'),fs=require('fs'),path=require('path'),os=require('os');
