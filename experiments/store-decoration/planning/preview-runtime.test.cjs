@@ -46,10 +46,9 @@ test('preview shows pending shimmer, fills images in place, supports carousel an
   assert.match(await page.locator('[data-asset-id=one] img').getAttribute('src'),/\?v=2$/);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.evaluate(()=>document.activeElement.blur());await page.mouse.move(700,650);
-  await page.clock.runFor(5000);
+  await page.clock.runFor(10000);
   assert.equal(await page.locator('[data-asset-id=two]').isVisible(),true);
-  await page.locator('#hero').dispatchEvent('pointerdown',{clientX:400,clientY:80});
-  await page.locator('#hero').dispatchEvent('pointerup',{clientX:200,clientY:83});
+  await page.mouse.move(400,80);await page.mouse.down();await page.mouse.move(200,83,{steps:8});await page.mouse.up();
   assert.equal(await page.locator('[data-asset-id=three]').isVisible(),true);
   const offline=await browser.newPage();
   await offline.route('http://static.test/**',route=>route.fulfill(route.request().resourceType()==='image'?{body:color,contentType:'image/png'}:{body:enhancePreview(html,{...state,filledAssets:ids,status:'ready'}),contentType:'text/html'}));

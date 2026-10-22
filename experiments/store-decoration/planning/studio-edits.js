@@ -92,7 +92,7 @@
  window.studioEdits={select,selection,isOpen:()=>open,sync(state){
   const changed=state?.id!==runId;
   if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;toggle(false);}
-  $('edit-toggle').hidden=!state?.plan||state.status!=='ready';
+  $('edit-toggle').disabled=!state?.plan||state.status!=='ready'||!!state.activeLocalEdit||exporting;
   if(state?.activeLocalEdit&&!open&&changed){const e=state.localEdits?.find(e=>e.id===state.activeLocalEdit);if(e){moduleId=e.moduleId;assetId=e.assetIds.length===1?e.assetIds[0]:null;}toggle(true);}
   render();
  }};

@@ -5,7 +5,12 @@
 .preview-slot.loaded .preview-skeleton{display:none}
 .preview-paused .preview-skeleton{animation:none;background:#e9ecef}
 .preview-slot[hidden]{display:none!important}
-.preview-scroll{overflow-x:auto!important;scroll-snap-type:x mandatory;scrollbar-width:thin}
+.preview-scroll{overflow-x:auto!important;scroll-snap-type:x proximity;scrollbar-width:none;touch-action:pan-y}
+.preview-scroll::-webkit-scrollbar{display:none}
+.preview-scroll.is-dragging{scroll-snap-type:none;scroll-behavior:auto}
+.preview-carousel,.preview-scroll.can-drag{cursor:grab;user-select:none;-webkit-user-select:none}
+.preview-carousel.is-dragging,.preview-scroll.is-dragging{cursor:grabbing}
+.preview-carousel img,.preview-scroll img{-webkit-user-drag:none;user-select:none}
 .preview-scroll .preview-slot{scroll-snap-align:start}
 @keyframes preview-shimmer{from{background-position:150% 0}to{background-position:-150% 0}}
 @media(prefers-reduced-motion:reduce){.preview-skeleton{animation:none}.preview-slot>img.photo{transition:none}}

@@ -297,6 +297,10 @@ async function handle(req, res) {
       const type = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }[path.extname(file)];
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'" });
       if(fileMatch[2]==='shop.html')return res.end(require('./preview.cjs').enhancePreview(fs.readFileSync(file,'utf8'),load(fileMatch[1])));
+      // Editable assets must release their file handle before sending bytes.
+      // A slow preview response must not keep the old image open while an edit
+      // atomically replaces it on Windows.
+      if(fileMatch[2].startsWith('assets/'))return res.end(fs.readFileSync(file));
       return fs.createReadStream(file).pipe(res);
     }
     return json(res, 404, { error: '入口不存在' });
