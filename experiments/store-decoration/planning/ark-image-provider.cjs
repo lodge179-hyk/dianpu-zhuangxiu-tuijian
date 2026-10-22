@@ -5,10 +5,10 @@ const { writeJson, recoverSheet } = require('./qwen-provider.cjs');
 const { prepareGenerationReferences } = require('./visual-skill.cjs');
 
 const MODEL = 'doubao-seedream-5-0-pro-260628';
-function imageSettings(env = process.env) {
+function imageSettings(env = require('./credential-context.cjs').credentialEnv()) {
   return { key: env.ARK_API_KEY || '', model: env.ARK_IMAGE_MODEL || MODEL, endpoint: env.ARK_IMAGE_ENDPOINT || 'https://ark.cn-beijing.volces.com/api/v3/images/generations' };
 }
-function publicImageSettings(env = process.env) {
+function publicImageSettings(env = require('./credential-context.cjs').credentialEnv()) {
   const c = imageSettings(env);
   return { imageConfigured: !!c.key && c.model === MODEL, imageProvider: '火山引擎', imageModel: c.model, imageConfigurationError: c.model !== MODEL ? '请将 ARK_IMAGE_MODEL 配置为 ' + MODEL : !c.key ? '请配置 ARK_API_KEY' : null };
 }

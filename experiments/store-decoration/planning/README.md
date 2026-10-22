@@ -22,22 +22,17 @@
 
 ## 启动与配置
 
-在本目录执行 `npm ci`、`npm start`，打开 `http://127.0.0.1:5182`。结果默认写入被忽略的 `output/runs/`。`PLANNER_PORT` 和 `PLANNER_OUTPUT_DIR` 可覆盖端口和输出位置。
+Windows 在仓库根目录双击 [启动服务.cmd](../../../启动服务.cmd)。默认端口 5184，自动检查依赖、在后台启动服务并打开浏览器；重复启动直接复用服务。需要 Node.js 22+，首次缺少依赖时运行 npm ci，后续不重复安装。当前工作副本已安装自身依赖，不依赖另一工作副本的 node_modules 或密钥文件。
 
-`npm start` 读取仓库根目录本机 `.env.local`，也可直接设置进程环境变量。密钥仅在服务端使用，不进入前端配置、素材 ZIP 或 Git。
+默认允许同一局域网访问，启动窗口显示手机地址；电脑需保持运行，Windows 专用网络防火墙需允许 Node.js。使用 start-store.ps1 -LocalOnly 可限制本机访问，-Port 可改端口，-NoOpen 供自动验证使用。服务日志在 output/service.log 和 service.err.log。已有其他程序占用端口时只提示，不结束其他程序。公网 HTTPS 部署不包含在此启动器中。
 
-| 配置 | 用途及默认值 |
-| --- | --- |
-| `DASHSCOPE_API_KEY` | 必填，百炼 API Key |
-| `PLANNER_VISION_MODEL` | 商品识别、内容规划与逐图设计，默认 `qwen3.5-plus` |
-| `PLANNER_SEARCH_MODEL` | 仅旧流程联网搜索使用，默认 `qwen-plus` |
-| `ARK_API_KEY` | 火山方舟生图密钥 |
-| `ARK_IMAGE_MODEL` | 原生图模型 `doubao-seedream-5-0-pro-260628`，其他值会明确停止 |
-| `ARK_IMAGE_ENDPOINT` | 默认 `https://ark.cn-beijing.volces.com/api/v3/images/generations` |
-| `PLANNER_DASHSCOPE_BASE_URL` | 百炼服务根地址，默认 `https://dashscope.aliyuncs.com`，不要带 API 路径 |
-| `DASHSCOPE_WORKSPACE_ID` | 可选，未覆盖根地址时使用北京业务空间域名 |
+网页右上角“我的密钥”分别连接使用者自己的百炼与火山方舟北京地域 API Key。每个服务通过检测后自动保存，失败不覆盖旧配置，可重新检测或移除。连接检测仅 GET 两家服务的模型列表，不进行文字或图片生成，不证明具体模型调用权限和额度。请求地址固定为检测所用的官方服务，不让用户密钥流向环境中可能遗留的代理地址。
 
-模型与凭据需属于同一地域，并已开通对应模型权限。配置存在不表示已验证账户额度或真实调用。识别与整页规划使用百炼，生成图片使用火山 Seedream 5 Pro；不会静默回退到其他图片模型。无配置时工作台明确提示，已有成果仍可查看和下载。本机目前使用 5184；准确启动路径见项目交接。
+凭据按浏览器随机 HttpOnly / SameSite=Strict Cookie 关联，在 output/runs/.credentials 内用 AES-256-GCM 加密保存（此目录不可公开下载、不会进入 Git 或素材包）。API 仅返回配置状态和验证时间，不返回原始密钥。更换设备、浏览器、网址或清除浏览器数据后需重新配置。此机制提供本机/局域网演示的凭据保存，不是账户登录或公网多租户作品权限系统。
+
+每个 HTTP 请求捕获自己的凭据快照，后续异步规划、生图、恢复与局部调整使用同一份快照；没有配置的网页不能借用进程环境中的密钥。独立命令行脚本仍可显式使用环境配置。PLANNER_PORT、PLANNER_HOST、PLANNER_OUTPUT_DIR 可覆盖运行设置；原先的环境文件不会自动导入网页密钥。
+
+验证：npm run test:credentials 包含密钥、API 和桌面/手机交互的离线测试；provider/局部修改回归使用假凭据和受控网络替身，不消耗实际模型额度。
 
 ## 旧版流程（仅供恢复历史任务）
 

@@ -8,12 +8,15 @@ test('local edits connect real UI and routes: select, discuss, quote, apply, rec
  // Stub only provider transport in this isolated child. Production server routes and edit persistence are real.
  fs.writeFileSync(preload,`const fs=require('fs');const originalFetch=global.fetch;global.fetch=async(url,options)=>{
  const value=String(url);if(value.startsWith('http://127.0.0.1:'))return originalFetch(url,options);
+ if(options.headers.Authorization!=='Bearer offline-browser-credential')throw Error('Wrong credentials');
  const body=JSON.parse(options.body);const record=x=>fs.appendFileSync(${JSON.stringify(events)},JSON.stringify(x)+'\\n');
  if(value.includes('/multimodal-generation/')){const input=JSON.parse(body.input.messages[1].content[0].text);record({kind:'planner',module:input.module.id,conversation:input.conversation.length,assets:input.selected.assetIds});
  const change=input.request.includes('澄清')?{message:'你想调整背景的明暗还是颜色？'}:input.module.id==='copy'?{message:'将这段文字改为春日新作。',text:{text:'春日新作'}}:{message:'只调整选中的背景，保留商品与其他部分。',images:input.selected.assetIds.map(assetId=>({assetId,prompt:input.request}))};
  return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(change)}]}}]}}),{status:200,headers:{'Content-Type':'application/json'}});}
  if(value.includes('/images/generations')){record({kind:'image'});if(body.prompt.includes('失败测试'))return new Response(JSON.stringify({error:{code:'MockFailure'}}),{status:503});return new Response(JSON.stringify({data:[{b64_json:fs.readFileSync(${JSON.stringify(path.join(folder,'assets/third.png'))}).toString('base64')}]}),{status:200});}
  throw Error('Unexpected external request blocked: '+value);};`);
+ const token='d'.repeat(64),vault=require('./credentials.cjs').createVault(path.join(root,'.credentials'));
+ for(const provider of ['bailian','ark'])await vault.checkAndSave(token,provider,'offline-browser-credential',{fetcher:async()=>new Response(JSON.stringify({data:[]}))});
  const child=spawn(process.execPath,['--require','./test-network-guard.cjs','--require',preload,'server.cjs'],{cwd:__dirname,windowsHide:true,env:{...process.env,PLANNER_PORT:'0',PLANNER_OUTPUT_DIR:root,DASHSCOPE_API_KEY:'offline-ui-key',ARK_API_KEY:'offline-ui-key'},stdio:['ignore','pipe','pipe']});let browser,activePage;let serverErrors='';child.stderr.on('data',b=>serverErrors+=b.toString());
  try{
   const address=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('server timeout')),10000);child.stdout.on('data',b=>{const match=b.toString().match(/http:\/\/127.0.0.1:\d+/);if(match){clearTimeout(timer);resolve(match[0]);}});child.once('error',reject);});
@@ -22,6 +25,7 @@ test('local edits connect real UI and routes: select, discuss, quote, apply, rec
   const calls=()=>fs.existsSync(events)?fs.readFileSync(events,'utf8').trim().split('\n').map(x=>JSON.parse(x)):[];
   const state=()=>JSON.parse(fs.readFileSync(path.join(folder,'state.json'),'utf8'));
   const proof=path.join(__dirname,'output','local-edits-proof');fs.mkdirSync(proof,{recursive:true});
+  await page.context().addCookies([{name:'chengjing_credentials',value:token,url:address,httpOnly:true,sameSite:'Strict'}]);
   await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#result-badge').textContent==='已完成');
   await page.locator('#edit-toggle').click();assert.equal(await page.locator('#studio-form').isVisible(),false);assert.equal(await page.locator('#edit-send').isDisabled(),true);
   await page.frameLocator('#frame').locator('#hero [data-asset-id="first"]').click();await page.waitForFunction(()=>document.querySelector('#edit-context').textContent.includes('第 1 张'));assert.match(await page.locator('#edit-context').innerText(),/第 1 张/);assert.equal(await page.locator('[aria-label="只调整第 1 张"]').getAttribute('aria-pressed'),'true');

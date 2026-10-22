@@ -362,11 +362,14 @@ test('missing provider objects, missing images and corrupt downloads stop with u
 test('HTTP upload, saved progress, download and restart use the new provider without automatic replay', async t => {
   const http = require('http'), { spawn } = require('child_process'), { once } = require('events');
   const run = workspace(t), runsRoot = path.join(run.folder, 'runs'); fs.mkdirSync(runsRoot);
+  const token='c'.repeat(64),cookie='chengjing_credentials='+token,vault=require('./credentials.cjs').createVault(path.join(runsRoot,'.credentials'));
+  for(const [provider,key] of [['bailian','offline-http-personal-bailian'],['ark','offline-http-personal-ark']])await vault.checkAndSave(token,provider,key,{fetcher:async()=>new Response(JSON.stringify({data:[]}))});
   let latestId, held, release;
   const bridge = { get state() { return JSON.parse(fs.readFileSync(path.join(runsRoot, latestId, 'state.json'), 'utf8')); } };
   let mock = mockProvider(bridge, { categories: ['耳机', '键盘', '鼠标', '音箱'] });
   const provider = http.createServer(async (req, res) => {
     try {
+      assert.equal(req.headers.authorization,'Bearer offline-http-personal-'+(req.url.includes('/images/')?'ark':'bailian'));
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       if (held) await held;
       const response = await mock.fetcher('http://mock-provider' + req.url, { body: Buffer.concat(chunks).toString('utf8') });
@@ -374,9 +377,11 @@ test('HTTP upload, saved progress, download and restart use the new provider wit
     } catch (error) { res.writeHead(500); res.end(JSON.stringify({ code: 'MockFailure', message: error.message })); }
   });
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  const preload=path.join(run.folder,'http-provider.cjs');
+  fs.writeFileSync(preload,`const original=global.fetch;global.fetch=(url,options)=>original(String(url).replace('https://dashscope.aliyuncs.com', 'http://127.0.0.1:${provider.address().port}').replace('https://ark.cn-beijing.volces.com', 'http://127.0.0.1:${provider.address().port}'),options);`);
   let child, browser;
   const start = async () => {
-    child = spawn(process.execPath, ['--require', './test-network-guard.cjs', 'server.cjs'], { cwd: __dirname, windowsHide: true, env: { ...process.env, PLANNER_PORT: '0', PLANNER_OUTPUT_DIR: runsRoot, ARK_IMAGE_ENDPOINT: 'http://127.0.0.1:' + provider.address().port + '/api/v3/images/generations', PLANNER_DASHSCOPE_BASE_URL: 'http://127.0.0.1:' + provider.address().port }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['--require', './test-network-guard.cjs', '--require', preload, 'server.cjs'], { cwd: __dirname, windowsHide: true, env: { ...process.env, PLANNER_PORT: '0', PLANNER_OUTPUT_DIR: runsRoot, ARK_IMAGE_ENDPOINT: 'http://127.0.0.1:' + provider.address().port + '/api/v3/images/generations', PLANNER_DASHSCOPE_BASE_URL: 'http://127.0.0.1:' + provider.address().port }, stdio: ['ignore', 'pipe', 'pipe'] });
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(Error('server startup timeout')), 10000);
       child.once('error', e => { clearTimeout(timeout); reject(e); });
@@ -387,10 +392,10 @@ test('HTTP upload, saved progress, download and restart use the new provider wit
   const stop = async () => { if (child?.exitCode === null) { child.kill(); await once(child, 'exit'); } };
   try {
     let address = await start();
-    const post = (route, data = {}) => fetch(address + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const post = (route, data = {}) => fetch(address + route, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(data) });
     const read = async () => (await fetch(address + '/api/runs/' + latestId)).json();
     const waitReady = async () => { for (let i = 0; i < 200; i++) { const state = await read(); if (!['planning', 'generating'].includes(state.status)) return state; await new Promise(r => setTimeout(r, 50)); } throw Error('workflow timeout'); };
-    const config = await (await fetch(address + '/api/config')).json(); assert.equal(config.imageProvider, '火山引擎'); assert.equal(config.imageModel, 'doubao-seedream-5-0-pro-260628'); assert.equal(config.imageConfigured, true); assert.ok(!JSON.stringify(config).includes(process.env.DASHSCOPE_API_KEY));
+    const config = await (await fetch(address + '/api/config',{headers:{cookie}})).json(); assert.equal(config.imageProvider, '火山引擎'); assert.equal(config.imageModel, 'doubao-seedream-5-0-pro-260628'); assert.equal(config.imageConfigured, true); assert.ok(!JSON.stringify(config).includes(process.env.DASHSCOPE_API_KEY));
     assert.equal((await post('/api/legacy-plan')).status, 410);
     assert.equal((await post('/api/plan', { images: [] })).status, 400);
     held = new Promise(resolve => { release = resolve; });

@@ -19,6 +19,10 @@ const { validateBrief, manualBrief, exampleBrief, briefFromPlan, recommendPlan }
 const { fillStructureExample } = require('./structure-example.cjs');
 let port = Number(process.env.PLANNER_PORT || 5182);
 const root = path.resolve(process.env.PLANNER_OUTPUT_DIR || path.join(__dirname, 'output/runs'));
+const credentials = require('./credentials.cjs').createVault(path.join(root, '.credentials'));
+const { withCredentials } = require('./credential-context.cjs');
+const host = process.env.PLANNER_HOST || '127.0.0.1';
+const localAddresses = Object.values(require('node:os').networkInterfaces()).flat().filter(n => n.family === 'IPv4' && !n.internal).map(n => n.address);
 fs.mkdirSync(root, { recursive: true });
 const locks = new Set(); let planning = false;
 const json = (res, code, value) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(value)); };
@@ -65,13 +69,25 @@ for (const id of fs.readdirSync(root)) {
   try { localEdits.recoverInterrupted({id,folder:folderFor(id),state:load(id)},save); } catch(error) { console.error('局部修改恢复未完成：'+id+' '+safeError(error)); }
   try { const state = load(id); if (['planning', 'generating'].includes(state.status)) { const message = '上次任务被服务停止中断，结果与计费未确认；没有自动重新调用。'; state.status = state.plan ? 'ready' : 'failed'; if (state.plan) state.generationError = message; else state.error = message; if (state.workflow) state.workflow = { ...state.workflow, stage: 'interrupted', label: message }; save(folderFor(id), state); } } catch {}
 }
-const server = http.createServer(async (req, res) => {
+async function handle(req, res) {
   try {
-    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return json(res, 403, { error: '仅支持本机访问' });
-    if (req.method === 'POST' && req.headers.origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(req.headers.origin)) return json(res, 403, { error: '来源不允许' });
+    const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`, ...(host === '0.0.0.0' ? localAddresses.map(ip => `${ip}:${port}`) : [])];
+    if (!allowedHosts.includes(req.headers.host)) return json(res, 403, { error: '访问地址不允许' });
+    if (req.method !== 'GET' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return json(res, 403, { error: '来源不允许' });
+    if (req.method !== 'GET' && req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: '来源不允许' });
     const url = new URL(req.url, `http://127.0.0.1:${port}`), pathname = decodeURIComponent(url.pathname);
+    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { application: 'chengjing', version: 1, active: planning || locks.size > 0 });
+    if (pathname === '/api/credentials') {
+      const token = credentials.ensure(req, res);
+      if (req.method === 'GET') return json(res, 200, credentials.status(token));
+      if (req.method === 'POST' || req.method === 'DELETE') {
+        const request = JSON.parse((await body(req, 2048)).toString('utf8'));
+        const result = req.method === 'DELETE' ? credentials.remove(token, request.provider) : await credentials.checkAndSave(token, request.provider, request.key);
+        return json(res, 200, result);
+      }
+    }
     if (req.method === 'GET' && pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'index.html'))); }
-    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js'].includes(pathname)){
+    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js','/studio-credentials.js'].includes(pathname)){
       res.writeHead(200,{'Content-Type':pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       return res.end(fs.readFileSync(path.join(__dirname,pathname.slice(1))));
     }
@@ -80,7 +96,7 @@ const server = http.createServer(async (req, res) => {
       for(const id of fs.readdirSync(root)){if(!/^[a-f0-9-]{36}$/.test(id))continue;try{const state=load(id);runs.push({id,createdAt:state.createdAt,name:state.plan?.shop.name||state.visualProfile?.studio?.options.shopName||'未完成方案',status:state.status});}catch{}}
       return json(res,200,runs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20));
     }
-    if (req.method === 'GET' && pathname === '/api/config') return json(res, 200, { ...publicSettings(), ...limits, maxGenerationBatches: 10, studio:publicStudio() });
+    if (req.method === 'GET' && pathname === '/api/config') { credentials.ensure(req, res); return json(res, 200, { ...publicSettings(), ...limits, maxGenerationBatches: 10, studio:publicStudio() }); }
     if (req.method === 'GET' && pathname === '/api/catalog') return json(res, 200, publicCatalog());
     if (req.method === 'GET' && pathname === '/api/navigation-library') return json(res, 200, publicNavigationLibrary());
     const libraryFile = pathname.match(/^\/navigation-assets\/([a-z0-9-]+)\.png$/);
@@ -127,7 +143,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/legacy-plan') return json(res, 410, { error: '旧版截图规划入口已停用，请使用商品截图新流程。' });
     if (req.method === 'POST' && pathname === '/api/plan') {
       if (planning) return json(res, 409, { error: '已有一个截图正在规划，请等待完成，避免重复调用。' });
-      if (!publicSettings().configured) return json(res, 503, { error: '请配置百炼 DASHSCOPE_API_KEY 以及火山 ARK_API_KEY 和原来的 Seedream 5 Pro。未发起调用。' });
+      if (!publicSettings().configured) return json(res, 503, { error: '请先在“我的密钥”中连接你自己的百炼与火山方舟账户。未发起调用。' });
       planning = true;
       let images, visualProfile;
       try {
@@ -160,6 +176,7 @@ const server = http.createServer(async (req, res) => {
     if(req.method==='POST'&&recoveryMatch){
       const id=recoveryMatch[1];
       if(planning||locks.has(id))return json(res,409,{error:'已有任务正在执行，请等待完成。'});
+      if(!publicSettings().plannerConfigured)return json(res,503,{error:'请先在“我的密钥”中连接百炼，再恢复图片。'});
       const state=load(id);
       if(state.status!=='ready'||state.generationFailure?.kind!=='crop')throw Error('当前没有待恢复的裁剪批次。');
       locks.add(id);planning=true;
@@ -172,7 +189,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && generateMatch) {
       const id = generateMatch[1];
       if (planning || locks.has(id)) return json(res, 409, { error: '已有任务正在执行，请等待完成。' });
-      if (!publicSettings().imageConfigured) return json(res, 503, { error: publicSettings().imageConfigurationError + '，未发起生图。' });
+      if (!publicSettings().configured) return json(res, 503, { error: '请先在“我的密钥”中连接百炼与火山方舟，再继续生成。未发起调用。' });
       const state = load(id);
       if (state.status !== 'ready' || state.plan?.imageMode !== 'category-inspired') throw Error('只有新商品截图流程的已规划任务可以继续生图。');
       if (state.plan.assets.every(a => state.filledAssets.includes(a.id))) return json(res, 200, state);
@@ -274,6 +291,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: '入口不存在' });
   } catch (error) { if (!res.headersSent) json(res, 400, { error: safeError(error) }); else res.end(); }
-});
-server.listen(port, '127.0.0.1', () => { port = server.address().port; console.log(`装修规划实验：http://127.0.0.1:${port}`); });
+}
+const server = http.createServer((req, res) => withCredentials(credentials.envFor(req), () => handle(req, res)));
+server.listen(port, host, () => { port = server.address().port; console.log(`装修规划实验：http://127.0.0.1:${port}`); });
 server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? '端口已被占用，请用PLANNER_PORT指定其他端口。' : '服务启动失败：' + error.code); process.exitCode = 1; });

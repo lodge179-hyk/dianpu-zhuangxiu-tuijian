@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 
-function settings(env = process.env) {
+function settings(env = require('./credential-context.cjs').credentialEnv()) {
   const base = (env.PLANNER_DASHSCOPE_BASE_URL || (env.DASHSCOPE_WORKSPACE_ID ? `https://${env.DASHSCOPE_WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com` : 'https://dashscope.aliyuncs.com')).replace(/\/$/, '');
   return { base, key: env.DASHSCOPE_API_KEY || '', vision: env.PLANNER_VISION_MODEL || 'qwen3.5-plus', search: env.PLANNER_SEARCH_MODEL || 'qwen-plus', image: env.PLANNER_IMAGE_MODEL || 'qwen-image-3.0-pro' };
 }
@@ -13,7 +13,7 @@ function publicSettings() {
 }
 function redact(text) {
   let value = String(text);
-  for (const [key, secret] of Object.entries(process.env)) if (/API_KEY|TOKEN|SECRET/.test(key) && secret?.length >= 6) value = value.replaceAll(secret, '[已隐藏]');
+  for (const [key, secret] of [...Object.entries(process.env), ...Object.entries(require('./credential-context.cjs').credentialEnv())]) if (/API_KEY|TOKEN|SECRET/.test(key) && secret?.length >= 6) value = value.replaceAll(secret, '[已隐藏]');
   return value.replace(/sk-[a-zA-Z0-9_-]{12,}/g, '[已隐藏]');
 }
 function writeJson(folder, name, value) {
