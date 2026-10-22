@@ -11,12 +11,14 @@ test('partial magenta hints do not hide other panels with closed visible edges',
  const bytes=await sharp(Buffer.from('<svg width="640" height="700" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="700" fill="white"/><rect x="12" y="12" width="616" height="320" fill="#ff00ff"/><rect x="22" y="22" width="596" height="300" fill="#225577"/><rect x="12" y="352" width="616" height="332" fill="#555"/><rect x="22" y="362" width="596" height="312" fill="#aabbcc"/></svg>')).png().toBuffer();
  const result=await inspectSheet(bytes);assert.equal(result.regions.length,2);assert.equal(result.boundaryMethod,'closed-outline');
 });
-test('approximate vision bounds snap to the actual panel, excluding a neighboring separator',async()=>{
- const bytes=await sharp(Buffer.from('<svg width="600" height="800" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="800" fill="white"/><rect x="20" y="90" width="560" height="6" fill="#ff00ff"/><rect x="20" y="140" width="560" height="640" fill="#ff00ff"/><rect x="28" y="148" width="544" height="624" fill="#223344"/></svg>')).png().toBuffer();
+test('confirmed artwork bounds are never pulled toward a nearby stronger separator or candidate frame',async()=>{
+ const bytes=await sharp(Buffer.from('<svg width="600" height="800" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="800" fill="white"/><rect x="20" y="120" width="560" height="12" fill="#ff00ff"/><rect x="20" y="150" width="560" height="630" fill="#d8d8d8"/><rect x="80" y="155" width="20" height="20" fill="#113355"/><rect x="80" y="750" width="100" height="20" fill="#cc3311"/></svg>')).png().toBuffer();
  const sheet=await inspectSheet(bytes,{optionalHints:true});
- const found=locateAssets({complete:true,assets:[{assetId:'lens',boxes:[{left:35,top:95,right:965,bottom:975}]}]},sheet,['lens']);
- assert.equal(found.regions.length,1);assert.ok(found.regions[0].rect.top>=148);
- assert.ok(found.regions[0].rect.top+found.regions[0].rect.height>=768,'keep the bottom of the artwork');
+ const expected={left:20,top:150,width:560,height:630},box={left:20/600*1000,top:150/800*1000,right:580/600*1000,bottom:780/800*1000};
+ for(const hints of [[],[{id:1,rect:{left:20,top:120,width:560,height:660}}]]){
+  const found=locateAssets({complete:true,assets:[{assetId:'lens',boxes:[box]}]},{...sheet,regions:hints},['lens']);assert.deepEqual(found.regions[0].rect,expected);
+  const actual=await sharp(bytes).extract(found.regions[0].rect).raw().toBuffer(),wanted=await sharp(bytes).extract(expected).raw().toBuffer();assert.deepEqual(actual,wanted);
+ }
 });
 test('long observed dividers preserve open outer panels and their bottom captions without assuming equal rows',async()=>{
  const source='<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="640" fill="#eeeeee"/><path d="M630 12V628M0 188H635M0 354H635" stroke="#ff00ff" stroke-width="6"/><path d="M10 12V628" stroke="#f59fd7" stroke-width="6"/><rect x="20" y="20" width="600" height="147" fill="#224466"/><rect x="20" y="205" width="600" height="132" fill="#446622"/><rect x="20" y="372" width="600" height="243" fill="#662244"/><rect x="200" y="600" width="100" height="10" fill="#cc3311"/></svg>';
