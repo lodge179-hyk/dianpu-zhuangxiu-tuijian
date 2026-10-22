@@ -93,8 +93,7 @@ function normalizeStudioContent(value, profile, evidence = []) {
       const misplaced = ids.filter(id => references.has(id));
       if (ids.length && !misplaced.length) continue;
       const sources = selected.map(sourceFor);
-      const backdrop = typeof m.type === 'string' && (m.type.startsWith('signboard.')
-        || require('./studio-visual-rules.cjs').allowsGraphicOnly(m.type,v.visualPlan.treatment,profile.studio.version));
+      const backdrop = require('./studio-visual-rules.cjs').allowsProductFreeVisual(m.type,v.visualPlan.treatment,profile.studio.version);
       if (sources.some(id => !id) || (!selected.length && !backdrop)) continue;
       const expected = [...new Set(sources)];
       const explicit = ids.filter(id => !references.has(id)).map(id => typeof id === 'string' && id.startsWith('design-') && selected.includes(id) ? sourceFor(id) : id);

@@ -248,7 +248,7 @@ function compileStorefront(brief, value, recognition, profile) {
         })) } : {}),
         instruction: [
           ...studioIssues,
-          referenceIssues.length ? '按referenceIssues修正商品引用与关联画面。无商品导航不能靠填假编号通过；由你修改相关画面或重组组件。显示商品时两组引用须对应；不含商品的招牌背景'+(editorial?'、纯图形或抽象纹理短banner':'')+'可两组为空。程序没有更改原引用或代选模块。' : '',
+          referenceIssues.length ? '按referenceIssues修正商品引用与关联画面。无商品导航不能靠填假编号通过；由你修改相关画面或重组组件。显示商品时两组引用须对应；'+require('./studio-visual-rules.cjs').productFreeScope(studio?.version)+'可两组为空。程序没有更改原引用或代选模块。' : '',
           overBudget ? `先调整模块组合与各模块图数，使实际图片总数不超过${maxAssets}，再返回完整终稿。保留用户已选模块、品类覆盖、核心叙事和视觉亮点。` : '',
           copyIssues.length ? '按reason与fit逐项修订copyIssues。fit.currentCopyFitsAt是当前全文能放下的位置；若为空，换位置也不能解决，必须由你精简文案或改选更大组件。fit.headingOnlyFitsAt只说明保留原标题、不带正文时可用的位置，供设计取舍，不是程序已删正文。小图可保留短标题，将有必要的说明融入本章大图文案；不要原样复制放不下的正文。同步修改picture，排字与留白必须同侧，主体在另一侧。返回完整终稿，不能仅写修订说明。' : '',
         ].filter(Boolean).join('\n'),

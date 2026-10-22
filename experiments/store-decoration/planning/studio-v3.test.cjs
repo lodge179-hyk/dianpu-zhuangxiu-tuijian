@@ -92,6 +92,51 @@ test('v3 accepts distinct page rhythms, multi-frame carousel, original art and n
  assert.doesNotThrow(()=>compileCreative(v,recognition,profile));
  graphic.evidenceIds=['product-999'];assert.throws(()=>compileCreative(v,recognition,profile),/未知经营资料/);
 });
+function finalStudioPlan(value,profile){
+ const {skeleton,creative}=compileCreative(value,recognition,profile);
+ const {applyDesign}=require('./model-contracts.cjs'),{validatePlan}=require('./plan.cjs');
+ const plan=applyDesign(skeleton.plan,{artDirection:{concept:creative.concept,narrative:creative.content.narrative,anchors:creative.anchors},assets:skeleton.tasks.map(t=>({id:t.id,prompt:t.visualPlan.picture,camera:t.visualPlan.camera,treatment:t.visualPlan.treatment,visualReference:t.visualPlan.visualReference}))},{visualProfile:profile});
+ return validatePlan({...plan,campaign:{reference:creative.content.reference,collection:creative.content.collection},assets:plan.assets.map(a=>({...a,designIds:skeleton.tasks.find(t=>t.id===a.id).visualPlan.designIds}))}).plan;
+}
+for(const preserve of [false,true])test(`product-free art survives final validation and generation preparation for every v3 poster/carousel (fidelity=${preserve})`,t=>{
+ const {entries}=require('./catalog.cjs'),profile=createVisualProfile('bags',{modules:['signboard'],preserveProducts:preserve});
+ const types=Object.keys(entries).filter(type=>/^(poster|carousel)\./.test(type));
+ for(const type of types)for(const treatment of ['graphic','texture']){
+  const value=page([['signboard.minimal',0],[type,entries[type].min],...Array(10).fill(['poster.single',1])]);
+  if(preserve)value.content.collection[0].sourceEvidenceId='product-1';
+  value.content.modules[1].visuals.forEach(v=>{v.evidenceIds=[];v.visualPlan.designIds=[];v.visualPlan.treatment=treatment;v.subject='抽象弧线与色彩构成';v.visualPlan.picture='只有抽象弧线与色彩层次，没有商品，也没有在售款式或功能暗示。';});
+  const plan=finalStudioPlan(value,profile),artIds=plan.modules[1].props.assetIds;
+  for(const id of artIds){const a=plan.assets.find(a=>a.id===id);assert.deepEqual(a.designIds,[]);assert.equal(a.direction.role,'atmosphere');assert.equal(a.productReferences?.length||0,0);}
+  assert.ok(plan.assets.filter(a=>!artIds.includes(a.id)).every(a=>a.designIds.length===1&&(!preserve||a.productReferences.length===1)));
+  const batches=buildBatches(plan,[],profile);assert.equal(batches.flatMap(b=>b.rows.flat()).length,plan.assets.length);assert.ok(batches.some(b=>b.prompt.includes('无商品的图形或招牌设计')));
+  if(type==='carousel.medium'&&treatment==='graphic'){
+   const folder=temporary(t),compiled=require('./compose.cjs').compose(folder,plan,{visualProfile:profile});
+   assert.equal(compiled.plan.assets.length,plan.assets.length);assert.match(fs.readFileSync(path.join(folder,'shop.html'),'utf8'),/data-kind="carousel.medium"/);
+  }
+ }
+});
+test('product-free exceptions retain legacy scope and never excuse missing product/fidelity references',()=>{
+ const {allowsGraphicOnly}=require('./studio-visual-rules.cjs'),{validatePlan}=require('./plan.cjs');
+ for(const version of [undefined,1])for(const type of ['carousel.small','carousel.medium','poster.single'])assert.equal(allowsGraphicOnly(type,'graphic',version),false);
+ assert.equal(allowsGraphicOnly('carousel.small','graphic',2),true);assert.equal(allowsGraphicOnly('carousel.medium','graphic',2),false);assert.equal(allowsGraphicOnly('poster.single','texture',2),false);
+ const profile=createVisualProfile('bags',{modules:['signboard'],preserveProducts:true});
+ const value=page([['signboard.default',1],['navigation.four',4],['showcase.two',2],...Array(10).fill(['poster.single',1])]);value.content.collection[0].sourceEvidenceId='product-1';
+ const plan=finalStudioPlan(value,profile);
+ for(const type of ['signboard.default','navigation.four','showcase.two','poster.single']){
+  const copy=structuredClone(plan),asset=copy.assets.find(a=>a.id===copy.modules.find(m=>m.type===type).props.assetIds[0]);asset.productReferences=[];asset.direction.role='atmosphere';
+  assert.throws(()=>validatePlan(copy),/保真方案缺少/,'an atmosphere label cannot remove a real product reference');
+ }
+ for(const type of ['navigation.four','showcase.two']){
+  const bad=structuredClone(value),visual=bad.content.modules.find(m=>m.type===type).visuals[0];visual.evidenceIds=[];visual.visualPlan.designIds=[];
+  assert.throws(()=>finalStudioPlan(bad,profile),/商品引用|实际出现|实际商品/);
+ }
+ const art=structuredClone(value),v=art.content.modules[3].visuals[0];v.evidenceIds=[];v.visualPlan.designIds=[];v.visualPlan.treatment='still-life';
+ assert.throws(()=>finalStudioPlan(art,profile),/商品引用|实际出现|实际商品/);
+ v.visualPlan.treatment='graphic';const good=finalStudioPlan(art,profile),id=good.modules[3].props.assetIds[0];
+ const invalid=structuredClone(good);invalid.assets.find(a=>a.id===id).productReferences=[...plan.assets[0].productReferences];
+ assert.throws(()=>validatePlan(invalid),/缺少款式引用/,'empty designs cannot coexist with product attachments');
+ const legacy=structuredClone(good);legacy.studio.version=2;assert.throws(()=>validatePlan(legacy),/缺少款式引用|保真方案缺少/);
+});
 test('saved sibling reference remains the chosen reference instead of inheriting the page reference',()=>{
  const profile=createVisualProfile('bags',{modules:['signboard']});
  const value=page([['signboard.minimal',0],...Array(12).fill(['poster.single',1])]);

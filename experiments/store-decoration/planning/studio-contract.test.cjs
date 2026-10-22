@@ -5,6 +5,102 @@ const {compileCreative}=require('./campaign-workflow.cjs');
 const {applyDesign,validateRecognition}=require('./model-contracts.cjs');
 const {validatePlan,buildBatches,aspectRatios}=require('./plan.cjs');
 const {studioBatches}=require('./studio-batches.cjs');
+test('v3 recovery corrects malformed coordinates once, protects text, and reuses its successful mapping',async()=>{
+ const {plan}=finished();plan.studio.version=3;plan.studio.minPageHeight=4800;
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'protected',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const bytes=await sharp(Buffer.from('<svg width="640" height="780" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="780" fill="#ff00ff"/><rect x="20" y="20" width="600" height="400" fill="#223344"/><rect x="270" y="350" width="100" height="20" fill="#cc3311"/><rect x="20" y="440" width="600" height="320" fill="#446655"/></svg>')).png().toBuffer();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'protected-fit-')),prior=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-test-placeholder';let calls=0;
+ const good={complete:true,assets:ids.map((id,i)=>({assetId:id,regionIds:[i+1],protectedBox:{left:350,top:300,right:650,bottom:950}}))};
+ const fetcher=async(url,options)=>{calls++;assert.doesNotMatch(JSON.parse(options.body).model,/image/);const value=calls===1?{complete:true,assets:[{assetId:ids[0],boxes:[{left:0,top:0,right:1000,bottom:1275}]}]}:good;return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:'stop'}]}})};};
+ try{
+  const {recoverByMeaning}=require('./sheet-recovery.cjs');const report=await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(calls,2);assert.ok(report.crops.every(c=>c.fitMethod==='protected-cover'&&c.paddingAreaPercent===0));
+  const pixels=await sharp(path.join(dir,'assets',ids[0]+'.png')).removeAlpha().raw().toBuffer();let caption=0;for(let i=0;i<pixels.length;i+=3)if(pixels[i]===204&&pixels[i+1]===51&&pixels[i+2]===17)caption++;assert.equal(caption,2000);
+  await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(calls,2);
+ }finally{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
+});
+for(const scenario of ['truncated','malformed-json','damaged-fields','geometry-then-truncated','repeated-truncation','repeated-fields','transport'])test(`saved-image response recovery is bounded, fresh and atomic (${scenario})`,async t=>{
+ const {plan}=finished();plan.studio.version=3;plan.studio.minPageHeight=4800;
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'format',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const bytes=await sharp(Buffer.from('<svg width="640" height="780" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="780" fill="#ff00ff"/><rect x="20" y="20" width="600" height="400" fill="#223344"/><rect x="270" y="350" width="100" height="20" fill="#cc3311"/><rect x="20" y="440" width="600" height="320" fill="#446655"/></svg>')).png().toBuffer();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'recovery-format-')),prior=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-test-placeholder';
+ t.after(()=>{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});});
+ fs.mkdirSync(path.join(dir,'assets'));const existing=path.join(dir,'assets',ids[0]+'.png');fs.writeFileSync(existing,'keep-existing');
+ const good={complete:true,assets:ids.map((id,i)=>({assetId:id,regionIds:[i+1],protectedBox:{left:350,top:300,right:650,bottom:950}}))};
+ let calls=0,recoveries=0;const requests=[];
+ const fetcher=async(url,options)=>{
+  calls++;assert.ok(calls<=3);const request=JSON.parse(options.body);requests.push(request);
+  assert.doesNotMatch(request.model,/image/);assert.match(url,/multimodal-generation/);assert.doesNotMatch(options.body,/BROKEN_KEY|BROKEN_PROSE/);
+  assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing','no partial publishing during a correction');
+  if(scenario==='transport')throw Error('connection reset');
+  let value=structuredClone(good),finish='stop';
+  if(scenario==='geometry-then-truncated'&&calls===1){value.assets[0].protectedBox.right=1275;value.assets[0].protectedBox.description='BROKEN_PROSE';}
+  if((scenario==='truncated'&&calls===1)||scenario==='repeated-truncation'||(scenario==='geometry-then-truncated'&&calls===2))finish='length';
+  if((scenario==='damaged-fields'&&calls===1)||scenario==='repeated-fields')value.assets[1]={BROKEN_KEY:7};
+  const content=scenario==='malformed-json'&&calls===1?'{"complete":true,"assets":[':JSON.stringify(value);
+  return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:content}]},finish_reason:finish}]}})};
+ };
+ const {recoverByMeaning}=require('./sheet-recovery.cjs'),options={fetcher,onRecovery:()=>recoveries++};
+ if(scenario.startsWith('repeated')||scenario==='transport'){
+  await assert.rejects(recoverByMeaning(bytes,plan,batch,dir,options),scenario==='transport'?/未完整取得/:/定位响应仍不完整/);
+  assert.equal(calls,scenario==='transport'?1:2);assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing');assert.equal(fs.existsSync(path.join(dir,'format-region-assignment.json')),false);
+ }else{
+  const report=await recoverByMeaning(bytes,plan,batch,dir,options);assert.equal(report.newGenerationCalls,0);assert.equal(report.crops.length,2);
+  assert.equal(calls,scenario==='geometry-then-truncated'?3:2);
+  assert.equal(requests.at(-1).parameters.response_format,undefined);assert.equal(requests.at(-1).parameters.enable_thinking,false);assert.ok(requests.at(-1).parameters.max_tokens>=6000);
+  const pixels=await sharp(existing).removeAlpha().raw().toBuffer();let caption=0;for(let i=0;i<pixels.length;i+=3)if(pixels[i]===204&&pixels[i+1]===51&&pixels[i+2]===17)caption++;assert.equal(caption,2000);
+  await recoverByMeaning(bytes,plan,batch,dir,options);assert.equal(calls,scenario==='geometry-then-truncated'?3:2,'successful mapping is reused without more requests');
+ }
+ assert.equal(recoveries,calls);
+ for(let i=1;i<=calls;i++)assert.ok(fs.existsSync(path.join(dir,`format-recovery-attempt-${i}-call.json`)));
+});
+for(const scenario of ['partial','partial-missing','assisted-refusal','assisted-missing','assisted-refusal-truncated'])test(`incomplete candidates cannot become the picture inventory (${scenario})`,async t=>{
+ const {plan}=finished();plan.studio.version=3;plan.studio.minPageHeight=4800;
+ const ids=plan.modules.find(m=>m.type==='poster.two').props.assetIds,batch={id:'inventory',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const slot=require('./catalog.cjs').entries['poster.two'].slots[0];
+ plan.assets.find(a=>a.id===ids[0]).artwork={version:3,width:slot.width,height:slot.height,heading:'识别标题',body:'完整说明',placement:'bottom',background:'#eeeeee',foreground:'#111111',typography:'sans'};
+ const partial=scenario.startsWith('partial'),h=partial?700:780;
+ const svg=partial?'<rect width="640" height="700" fill="white"/><rect x="10" y="10" width="620" height="310" fill="#ff00ff"/><rect x="20" y="20" width="600" height="290" fill="#225577"/><rect x="270" y="250" width="100" height="20" fill="#cc3311"/><rect x="20" y="340" width="620" height="360" fill="#446655"/>':'<rect width="640" height="780" fill="#ff00ff"/><rect x="20" y="20" width="600" height="400" fill="#223344"/><rect x="270" y="350" width="100" height="20" fill="#cc3311"/><rect x="20" y="440" width="600" height="320" fill="#446655"/>';
+ const bytes=await sharp(Buffer.from(`<svg width="640" height="${h}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`)).png().toBuffer();
+ const {inspectSheet,recoverByMeaning}=require('./sheet-recovery.cjs'),sheet=await inspectSheet(bytes,{optionalHints:true});assert.equal(sheet.regions.length,partial?1:2);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'recovery-inventory-')),prior=process.env.DASHSCOPE_API_KEY;process.env.DASHSCOPE_API_KEY='offline-test-placeholder';
+ t.after(()=>{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});});
+ fs.mkdirSync(path.join(dir,'assets'));const existing=path.join(dir,'assets',ids[0]+'.png');fs.writeFileSync(existing,'keep-existing');
+ const rects=partial?[[20,20,620,310],[20,340,640,700]]:[[20,20,620,420],[20,440,620,760]];
+ const good={complete:true,assets:ids.map((id,i)=>({assetId:id,boxes:[{left:rects[i][0]/640*1000,top:rects[i][1]/h*1000,right:rects[i][2]/640*1000,bottom:rects[i][3]/h*1000}],protectedBox:{left:400,top:300,right:600,bottom:950}}))};
+ let calls=0,recoveries=0;
+ const fetcher=async(url,options)=>{
+  calls++;assert.ok(calls<=3);const request=JSON.parse(options.body),content=request.input.messages[1].content,input=JSON.parse(content[0].text),direct=partial||calls>1;
+  assert.doesNotMatch(request.model,/image/);assert.equal(content.filter(p=>p.image).length,direct?1:2);assert.equal(input.localizationMode,direct?'full-sheet':'region-assisted');assert.equal(input.regions.length,direct?0:2);
+  assert.deepEqual(input.expected[0].copy,{heading:'识别标题',body:'完整说明'});assert.doesNotMatch(options.body,/UNTRUSTED_REFUSAL/);
+  assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing');
+  const value=(!partial&&calls===1)||scenario.endsWith('missing')?{complete:false,reason:'UNTRUSTED_REFUSAL 缺少候选，无法确认。'}:good;
+  return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:JSON.stringify(value)}]},finish_reason:scenario==='assisted-refusal-truncated'&&calls===2?'length':'stop'}]}})};
+ };
+ if(scenario.endsWith('missing')){
+  await assert.rejects(recoverByMeaning(bytes,plan,batch,dir,{fetcher,onRecovery:()=>recoveries++}),/尚未确认/);assert.equal(calls,partial?1:2);assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing');assert.equal(fs.existsSync(path.join(dir,'inventory-region-assignment.json')),false);
+ }else{
+  const report=await recoverByMeaning(bytes,plan,batch,dir,{fetcher,onRecovery:()=>recoveries++});assert.equal(report.method,'vision-localization');assert.equal(report.crops.length,2);assert.equal(calls,partial?1:scenario.endsWith('truncated')?3:2);
+  const pixels=await sharp(existing).removeAlpha().raw().toBuffer();let caption=0;for(let i=0;i<pixels.length;i+=3)if(pixels[i]===204&&pixels[i+1]===51&&pixels[i+2]===17)caption++;assert.equal(caption,2000);
+  if(partial){
+   const name=path.join(dir,'inventory-region-assignment.json'),cache=JSON.parse(fs.readFileSync(name));
+   const expected=ids.map(id=>{const a=plan.assets.find(a=>a.id===id);return {assetId:id,aspect:a.aspect,picture:a.prompt,copy:null,layout:a.layoutBrief||''};});
+   cache.version=4;cache.signature=require('crypto').createHash('sha256').update(sheet.normalized).update(JSON.stringify({version:4,expected,regions:sheet.regions})).digest('hex');fs.writeFileSync(name,JSON.stringify(cache));
+  }
+  await recoverByMeaning(bytes,plan,batch,dir,{fetcher});assert.equal(calls,partial?1:scenario.endsWith('truncated')?3:2,'verified old and new mappings need no extra model calls');
+ }
+ assert.equal(recoveries,calls);
+});
+test('new sheets group by target format without reordering the storefront or exceeding the call budget',()=>{
+ const aspects=['1:1','3:1','1:1','483:224','1:1','3:4','1:1','4:3'];
+ const assets=Array.from({length:34},(_,i)=>({id:i?'a-'+i:'overview',aspect:aspects[i%aspects.length]})),before=structuredClone(assets);
+ const batches=studioBatches(assets,aspectRatios,10),lookup=new Map(assets.map(a=>[a.id,a.aspect]));
+ assert.deepEqual(assets,before);assert.equal(batches[0].rows[0][0],'overview');assert.ok(batches.length<=10);
+ assert.equal(new Set(batches.flatMap(b=>b.rows.flat())).size,assets.length);
+ assert.ok(batches.every(b=>new Set(b.rows.flat().map(id=>lookup.get(id))).size===1));
+});
 const {artworkGeometry,bakeArtwork}=require('./slot-artwork.cjs');
 const {prepareProductReferences}=require('./product-references.cjs');
 const {prepareVisualReferences}=require('./visual-skill.cjs');

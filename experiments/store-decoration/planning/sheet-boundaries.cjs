@@ -44,4 +44,21 @@ async function outlinedRegions(bytes) {
     return { left, top, width: Math.floor((b.left + b.width) * sx) - left, height: Math.floor((b.top + b.height) * sy) - top };
   });
 }
-module.exports = { outlinedRegions };
+// A divider can reach almost to the canvas edge while the outside border is
+// absent. Extend only the observed long lines' short end gaps, never an expected
+// row/column grid. These are candidates for semantic confirmation, not crops.
+function edgeSupportedRegions(isSeparator,width,height){
+ const mask=new Uint8Array(width*height),columns=Array.from({length:width},()=>({count:0,first:height,last:-1})),rows=Array.from({length:height},()=>({count:0,first:width,last:-1}));
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(isSeparator(x,y)){
+  mask[y*width+x]=1;const c=columns[x],r=rows[y];c.count++;c.first=Math.min(c.first,y);c.last=y;r.count++;r.first=Math.min(r.first,x);r.last=x;
+ }
+ const supported=(line,length)=>line.count/length>=.85&&line.first<=length*.05&&line.last>=length*.95;
+ const vertical=columns.map((r,x)=>supported(r,height)?x:-1).filter(x=>x>=0),horizontal=rows.map((r,y)=>supported(r,width)?y:-1).filter(y=>y>=0);
+ if(!vertical.length||!horizontal.length)return null;
+ for(const x of vertical){const r=columns[x];for(let y=0;y<r.first;y++)mask[y*width+x]=1;for(let y=r.last+1;y<height;y++)mask[y*width+x]=1;}
+ for(const y of horizontal){const r=rows[y];for(let x=0;x<r.first;x++)mask[y*width+x]=1;for(let x=r.last+1;x<width;x++)mask[y*width+x]=1;}
+ const boxes=framedRegions((x,y)=>!x||!y||x===width-1||y===height-1||!!mask[y*width+x],width,height,Math.max(40,Math.ceil(Math.min(width,height)*.06)));
+ if(!boxes?.length||boxes.length>24||boxes.reduce((n,b)=>n+b.width*b.height,0)<width*height*.75)return null;
+ return boxes;
+}
+module.exports = { outlinedRegions, edgeSupportedRegions };

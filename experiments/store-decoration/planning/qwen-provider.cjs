@@ -31,7 +31,7 @@ function parseJson(text, folder, stage) {
     const {value,...repair}=require('./json-syntax.cjs').repairSyntax(source);
     if (folder && stage) writeJson(folder, `${stage}-parse-repair.json`, { ...repair, modelRequests: 0 });
     return value;
-  } catch { throw Error('模型返回的 JSON 格式不正确或内容被截断，原始文本已保存；没有自动重试。'); }
+  } catch { throw Object.assign(Error('模型返回的 JSON 格式不正确或内容被截断，原始文本已保存；没有自动重试。'), { code: 'MODEL_OUTPUT_INVALID_JSON' }); }
 }
 async function call(folder, stage, model, payload, { textOnly = false, timeout = 240000, fetcher = fetch } = {}) {
   const config = settings();
@@ -86,7 +86,7 @@ async function ask(folder, stage, system, input, { images = [], search = false, 
 }
 async function askJson(...args) {
   const payload = await ask(...args);
-  if (payload.output?.choices?.[0]?.finish_reason === 'length') throw Error('模型输出达到长度上限，内容被截断；原始文本已保存，没有自动重试。');
+  if (payload.output?.choices?.[0]?.finish_reason === 'length') throw Object.assign(Error('模型输出达到长度上限，内容被截断；原始文本已保存，没有自动重试。'), { code: 'MODEL_OUTPUT_TRUNCATED' });
   return { value: parseJson(responseText(payload), args[0], args[1]), payload };
 }
 async function searchWeb(folder, stage, system, input, options = {}) {

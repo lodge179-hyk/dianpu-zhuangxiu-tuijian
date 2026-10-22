@@ -10,6 +10,7 @@ const { moduleGeometry } = require('./narrative-layout.cjs');
 const { chapterSchema, storefrontTypes } = require('./storefront-contract.cjs');
 const { artworkSchema, artworkGeometry } = require('./slot-artwork.cjs');
 const { studioSchema } = require('./studio-config.cjs');
+const { allowsProductFreeAsset, productFreeScope } = require('./studio-visual-rules.cjs');
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
 const visualReferenceSchema = z.object({ id, borrow: z.string().min(1).max(120), avoid: z.string().min(1).max(120) }).strict();
 const aspectRatios = { '3:1': 3, '483:258': 483 / 258, '483:224': 483 / 224, '4:3': 4 / 3, '1:1': 1, '3:4': 3 / 4, '577:848': 577 / 848 };
@@ -48,7 +49,6 @@ function validatePlan(input) {
     if(plan.assets.length>plan.studio.maxAssets||plan.batches.length>plan.studio.maxBatches||(plan.campaign?.collection.length||0)>plan.studio.maxAssets)throw Error('方案超出本次保存的素材或批次预算。');
     if(plan.studio.version>=2&&!require('./studio-page-length.cjs').pageLengthPolicy(plan.studio).advisory&&require('./studio-layout.cjs').measureStudioModules(plan.modules).height<plan.studio.minPageHeight)throw Error('整店实际纵向长度未满足本次长篇要求。');
     if(plan.assets.some(a=>!a.imageForm))throw Error('整店图片缺少表现形式。');
-    if(plan.studio.options.preserveProducts && plan.assets.some(a=>a.direction?.role!=='atmosphere'&&!a.productReferences?.length))throw Error('保真方案缺少实际商品图引用。');
     if(!plan.studio.options.preserveProducts && plan.assets.some(a=>a.productReferences?.length))throw Error('创意模式不能携带保真商品附件。');
   }
   // Store identity is required platform structure, not an optional AI chapter.
@@ -70,12 +70,11 @@ function validatePlan(input) {
   if (plan.imageMode && (!plan.artDirection || plan.assets.some(a => !a.prompt || !a.direction))) throw new Error('商品装修方案缺少 AI 画面设计或最终提示词');
   const unique = (list, label) => { if (new Set(list).size !== list.length) throw new Error(`${label}编号重复`); };
   unique(plan.modules.map(m => m.id), '模块'); unique(plan.assets.map(a => a.id), '素材'); unique(plan.batches.map(b => b.id), '批次');
-  const allowsEmptyDesigns = asset => {
-    if (!platformSlots || asset.direction?.role !== 'atmosphere') return false;
-    const uses = plan.modules.filter(m => m.props.assetIds.includes(asset.id));
-    return uses.length > 0 && uses.every(m => ['signboard.default', 'signboard.classic'].includes(m.type) || plan.studio?.version>=2&&m.type==='carousel.small'&&['graphic','texture'].includes(asset.direction.treatment)&&!asset.productReferences?.length);
-  };
-  for (const asset of plan.assets) if (asset.designIds?.length === 0 && !allowsEmptyDesigns(asset)) throw Error(`素材 ${asset.id} 不是独立招牌背景，款式引用不能为空。`);
+  // The content compiler and final executable plan share the same versioned
+  // product-free policy. Role alone must not exempt a product from fidelity.
+  const allowsEmptyDesigns = asset => allowsProductFreeAsset(plan,asset);
+  if(plan.studio?.options.preserveProducts && plan.assets.some(a=>!a.productReferences?.length&&(a.designIds?.length||!allowsEmptyDesigns(a))))throw Error('保真方案缺少实际商品图引用。');
+  for (const asset of plan.assets) if (asset.designIds?.length === 0 && !allowsEmptyDesigns(asset)) throw Error(`素材 ${asset.id} 缺少款式引用；只有${productFreeScope(plan.studio?.version)}可明确不引用商品，商品画面须保留实际款式和对应资料。`);
   if (plan.campaign) {
     unique(plan.campaign.collection.map(item => item.id), '款式');
     const designs = new Set(plan.campaign.collection.map(item => item.id));

@@ -249,6 +249,7 @@ async function cropBatch(bytes, input, batchId, folder, compiledBatch) {
     const nativeCopy=asset.artwork?.version===3;
     const cropLimit = nativeCopy ? .03 : smallCategory ? .35 : .3;
     const padded = removed > cropLimit && plan.imageMode === 'category-inspired';
+    if(padded&&plan.studio?.version>=3)throw Error(`${panel.id} 比例偏差需要视觉构图定位，未补边或截掉文字。`);
     const outputWidth = Math.max(clean.width, Math.ceil(clean.height * ratio));
     const outputHeight = Math.max(clean.height, Math.ceil(clean.width / ratio));
     const paddingFraction = 1 - clean.width * clean.height / (outputWidth * outputHeight);

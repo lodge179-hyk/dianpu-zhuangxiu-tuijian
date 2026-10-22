@@ -2,6 +2,57 @@ const test=require('node:test'),assert=require('node:assert/strict'),sharp=requi
 const {inspectSheet}=require('./sheet-recovery.cjs');
 const {outlinedRegions}=require('./sheet-boundaries.cjs');
 const {locateAssets}=require('./sheet-localization.cjs');
+test('a response cannot select internal candidates that were not shown to the model',()=>{
+ const {mappingResponse}=require('./sheet-recovery-response.cjs'),value={complete:true,assets:[{assetId:'a',regionIds:[1]}]};
+ assert.deepEqual(mappingResponse(value,['a'],{regionIds:[1]}),value);
+ for(const regionIds of [[],[2]])assert.throws(()=>mappingResponse(value,['a'],{regionIds}),error=>error.code==='MODEL_OUTPUT_INVALID_MAPPING');
+});
+test('partial magenta hints do not hide other panels with closed visible edges',async()=>{
+ const bytes=await sharp(Buffer.from('<svg width="640" height="700" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="700" fill="white"/><rect x="12" y="12" width="616" height="320" fill="#ff00ff"/><rect x="22" y="22" width="596" height="300" fill="#225577"/><rect x="12" y="352" width="616" height="332" fill="#555"/><rect x="22" y="362" width="596" height="312" fill="#aabbcc"/></svg>')).png().toBuffer();
+ const result=await inspectSheet(bytes);assert.equal(result.regions.length,2);assert.equal(result.boundaryMethod,'closed-outline');
+});
+test('approximate vision bounds snap to the actual panel, excluding a neighboring separator',async()=>{
+ const bytes=await sharp(Buffer.from('<svg width="600" height="800" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="800" fill="white"/><rect x="20" y="90" width="560" height="6" fill="#ff00ff"/><rect x="20" y="140" width="560" height="640" fill="#ff00ff"/><rect x="28" y="148" width="544" height="624" fill="#223344"/></svg>')).png().toBuffer();
+ const sheet=await inspectSheet(bytes,{optionalHints:true});
+ const found=locateAssets({complete:true,assets:[{assetId:'lens',boxes:[{left:35,top:95,right:965,bottom:975}]}]},sheet,['lens']);
+ assert.equal(found.regions.length,1);assert.ok(found.regions[0].rect.top>=148);
+ assert.ok(found.regions[0].rect.top+found.regions[0].rect.height>=768,'keep the bottom of the artwork');
+});
+test('long observed dividers preserve open outer panels and their bottom captions without assuming equal rows',async()=>{
+ const source='<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="640" fill="#eeeeee"/><path d="M630 12V628M0 188H635M0 354H635" stroke="#ff00ff" stroke-width="6"/><path d="M10 12V628" stroke="#f59fd7" stroke-width="6"/><rect x="20" y="20" width="600" height="147" fill="#224466"/><rect x="20" y="205" width="600" height="132" fill="#446622"/><rect x="20" y="372" width="600" height="243" fill="#662244"/><rect x="200" y="600" width="100" height="10" fill="#cc3311"/></svg>';
+ const bytes=await sharp(Buffer.from(source)).png().toBuffer(),sheet=await inspectSheet(bytes,{optionalHints:true});
+ assert.equal(sheet.boundaryMethod,'edge-supported');assert.equal(sheet.regions.length,3);
+ for(const [i,[top,bottom]]of [[20,167],[205,337],[372,615]].entries()){const r=sheet.regions[i].rect;assert.ok(r.top<=top&&r.top+r.height>=bottom);assert.ok(r.left<=20&&r.left+r.width>=620);}
+ assert.ok(sheet.regions[2].rect.height>sheet.regions[1].rect.height+80);
+ const mapped=locateAssets({complete:true,assets:sheet.regions.map((r,i)=>({assetId:'a'+i,regionIds:[r.id]}))},sheet,['a0','a1','a2']);
+ const pixels=await sharp(sheet.normalized).extract(mapped.regions[2].rect).removeAlpha().raw().toBuffer();let caption=0;for(let i=0;i<pixels.length;i+=3)if(pixels[i]===204&&pixels[i+1]===51&&pixels[i+2]===17)caption++;assert.equal(caption,1000);
+});
+test('pixel coordinates require the exact attachment size; invalid legacy coordinates are never clamped',()=>{
+ const sheet={width:1200,height:2400,visionSize:{width:600,height:1200},regions:[],pixel:()=>[0,0,0]};
+ const value={complete:true,coordinateSpace:'pixels',imageSize:{width:600,height:1200},assets:[{assetId:'a',boxes:[{left:20,top:800,right:580,bottom:1180}]}]};
+ assert.deepEqual(locateAssets(value,sheet,['a']).regions[0].rect,{left:40,top:1600,width:1120,height:760});
+ assert.throws(()=>locateAssets({...value,imageSize:{width:600,height:1000}},sheet,['a']),/尺寸/);
+ const legacy={complete:true,assets:value.assets};assert.throws(()=>locateAssets(legacy,sheet,['a']),/坐标无效/);
+});
+test('protected cover keeps required content, uses only source pixels, and refuses an unsafe format',async()=>{
+ const {fitArtwork}=require('./artwork-fit.cjs');
+ const source=Buffer.alloc(120*180*3);for(let y=0;y<180;y++)for(let x=0;x<120;x++){const i=(y*120+x)*3;source[i]=x;source[i+1]=y;source[i+2]=20;}
+ const bytes=await sharp(source,{raw:{width:120,height:180,channels:3}}).png().toBuffer();
+ await assert.rejects(fitArtwork(bytes,1),/保护区域/);
+ const fitted=await fitArtwork(bytes,1,{protectedBox:{left:0,top:400,right:1000,bottom:1000}});
+ const {info}=await sharp(fitted.buffer).raw().toBuffer({resolveWithObject:true});assert.equal(info.width,120);assert.equal(info.height,120);
+ const expected=await sharp(bytes).extract({left:0,top:60,width:120,height:120}).png().toBuffer();assert.deepEqual(fitted.buffer,expected);
+ await assert.rejects(fitArtwork(bytes,1,{protectedBox:{left:0,top:0,right:1000,bottom:1000}}),/无法保留/);
+});
+test('paired artwork keeps both focal details instead of cropping the middle of the combined strip',async()=>{
+ const {fitParts,protectionBox}=require('./artwork-fit.cjs');
+ const parts=await Promise.all(['#cc3311','#1155cc'].map(color=>sharp(Buffer.from(`<svg width="300" height="260" xmlns="http://www.w3.org/2000/svg"><rect width="300" height="260" fill="#222"/><rect x="80" y="80" width="140" height="100" fill="${color}"/></svg>`)).png().toBuffer()));
+ const boxes=[{left:250,top:300,right:750,bottom:700},{data:{mode:'detail',left:100,top:100,right:900,bottom:900}}];
+ const fit=await fitParts(parts,1,'vertical',boxes),{data,info}=await sharp(fit.buffer).removeAlpha().raw().toBuffer({resolveWithObject:true});assert.equal(info.width,300);assert.equal(info.height,300);let red=0,blue=0;
+ for(let i=0;i<data.length;i+=3){if(data[i]===204&&data[i+1]===51&&data[i+2]===17)red++;if(data[i]===17&&data[i+1]===85&&data[i+2]===204)blue++;}
+ assert.equal(red,14000);assert.equal(blue,14000);assert.equal(fit.partFits.length,2);
+ assert.deepEqual(protectionBox({protectedBox:{data:boxes[0]}}),boxes[0]);await assert.rejects(fitParts(parts,1,'vertical',[boxes[0]]),/partProtectedBoxes/);
+});
 for(const color of ['#b9a26b','#323232','#436bac'])test(`closed outlines recover panels independently of separator hue (${color})`,async()=>{
  const frames=[[20,20],[330,20],[20,330],[330,330]].map(([x,y])=>`<rect x="${x}" y="${y}" width="290" height="290" fill="${color}"/><rect x="${x+8}" y="${y+8}" width="274" height="274" fill="#f4f0e7"/><circle cx="${x+140}" cy="${y+120}" r="50" fill="${color}"/><rect x="${x+40}" y="${y+240}" width="170" height="10" fill="#222"/>`).join('');
  const bytes=await sharp(Buffer.from(`<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="640" fill="white"/>${frames}</svg>`)).png().toBuffer();
