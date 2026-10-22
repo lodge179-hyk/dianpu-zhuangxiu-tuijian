@@ -163,7 +163,7 @@ function compileCreativeValue(value, recognition, profile, { draft = false } = {
     // A complete draft with a semantic validation problem belongs in the
     // existing revision pass, just like field/geometry problems. Do not discard
     // the entire response and require another content call on user continuation.
-    if(profile?.studio && reviewDraftSchema.safeParse(value).success && error.name==='Error'
+    if(!error.creativeDraft && profile?.studio && reviewDraftSchema.safeParse(value).success && error.name==='Error'
       && /方案引用|款式|经营品类|橱窗或导航|模块的图片数|圆形导航|招牌下部/.test(error.message)){
       error.creativeDraft={creative:structuredClone(value),reviewContext:{requiredChanges:{
         code:'STOREFRONT_SEMANTIC',semanticIssues:[error.message],
@@ -288,36 +288,40 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
     }
   }
   const reviewDraft = incompleteRevision || draft;
-  const repairTargets = referenceRepairTargets(incompleteRevision, recognition, profile);
-  if (!reviewed && repairTargets) {
-    const base = 'reference-repair', repairSignature = signatureForDraft(incompleteRevision.creative);
+  const repairReferences = async revision => {
+    const repairTargets = referenceRepairTargets(revision, recognition, profile);
+    if (!repairTargets) return null;
+    const base = 'reference-repair', repairSignature = signatureForDraft(revision.creative);
+    let repaired = null;
     let repairFailure;
     const applyRepair = response => {
-      try { return parse(applyReferenceRepair(incompleteRevision.creative, repairTargets, response), 'design'); }
+      try { return parse(applyReferenceRepair(revision.creative, repairTargets, response), 'design'); }
       catch (error) { repairFailure = { error: error.message }; throw error; }
     };
     const priorRepair = stages(run.folder, base)[0];
     if (priorRepair) {
       try {
         const input = JSON.parse(fs.readFileSync(path.join(run.folder, priorRepair.name + '-input.json'), 'utf8'));
-        if (input.repairSignature === repairSignature) reviewed = cachedStage(run.folder, base, applyRepair)?.value || null;
+        if (input.repairSignature === repairSignature) repaired = cachedStage(run.folder, base, applyRepair)?.value || null;
       } catch {}
     }
-    if (!reviewed) {
+    if (!repaired) {
       setStage(run, 'designing', `正在修复${repairTargets.length}张画面的商品选择与构图，保留已有整页`, save);
       const stage = nextStage(run.folder, base);
       run.state.planningRequestAttempts++; save(run.folder, run.state);
       const result = await askJson(run.folder, stage.name, referenceRepairPrompt, {
-        repairSignature, concept: incompleteRevision.creative.concept, style: incompleteRevision.creative.style,
-        businessScope, collection: incompleteRevision.creative.content.collection,
+        repairSignature, concept: revision.creative.concept, style: revision.creative.style,
+        businessScope, collection: revision.creative.content.collection,
         evidence: evidenceFor(recognition, profile),
         productAttachments: productAttachments.map(({ data, ...item }, index) => ({ ...item, attachment: index + 1 })),
         visuals: repairTargets, ...(repairFailure ? { validationFeedback: repairFailure } : {}),
       }, { images: productAttachments.map(item => item.data), jsonMode: false,
         maxTokens: Math.min(24000, Math.max(3000, repairTargets.length * 1600)), fetcher });
-      reviewed = applyRepair(result.value);
+      repaired = applyRepair(result.value);
     }
-  }
+    return repaired;
+  };
+  if (!reviewed) reviewed = await repairReferences(incompleteRevision);
   // A complete revision may still need real vertical content. Use the same
   // focused completion on its first pass and on continuation, once per attempt.
   // The model authors additions; the full compiler still checks the merged page.
@@ -471,9 +475,13 @@ async function planCampaign(run, profile, save, { fetcher, reuse, setStage }) {
   if (!reviewed) {
     try { reviewed = await review(); }
     catch (error) {
+      // Resolve isolated product conflicts once, using the model to choose
+      // products and rewrite the affected composition. Failed repairs propagate
+      // directly: no full-page fallback or automatic retry loop.
+      reviewed = await repairReferences(error.creativeDraft);
       // Only an otherwise valid, under-height page with enough capacity qualifies.
       // Additions stay local; duplicate proposals get at most one correction.
-      reviewed = await completeLayout(error.creativeDraft);
+      if (!reviewed) reviewed = await completeLayout(error.creativeDraft);
       if (!reviewed) throw error;
     }
   }

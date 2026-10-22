@@ -143,8 +143,18 @@ function compileStorefront(brief, value, recognition, profile) {
       }
       for (const id of visual.visualPlan.designIds) if (!designs.has(id)) throw Error('画面引用未定义款式 ' + id + '，已保留方案。');
       if(studio?.options.preserveProducts){
-        const chosen=[...new Set(visual.visualPlan.designIds.map(id=>designs.get(id).sourceEvidenceId))];
-        if(chosen.some(id=>!visual.evidenceIds.includes(id))||visual.evidenceIds.some(id=>!chosen.includes(id)))studioIssues.push(`第${index+1}模块第${slotIndex+1}图的evidenceIds必须与designIds所选原商品一致，不能引用别的商品凑数。`);
+        const selected = visual.visualPlan.designIds.map(id => designs.get(id));
+        const chosen = [...new Set(selected.map(design => design.sourceEvidenceId))];
+        const validSources = selected.every(design => {
+          const source = evidence.get(design.sourceEvidenceId);
+          return source?.imageIndex && source.category === design.category;
+        });
+        if (validSources && !mismatchedSignboard && !emptyProductReferences
+          && (chosen.some(id=>!visual.evidenceIds.includes(id))||visual.evidenceIds.some(id=>!chosen.includes(id)))) referenceIssues.push({
+          path: `content.modules.${index}.visuals.${slotIndex}`, component: item.type,
+          evidenceIds: [...visual.evidenceIds], designIds: [...visual.visualPlan.designIds], expectedEvidenceIds: chosen,
+          reason: `第${index+1}模块第${slotIndex+1}图的商品选择冲突：evidenceIds为${visual.evidenceIds.join('、')}，designIds对应的原商品为${chosen.join('、')}。请查看原图与collection，确定实际入画款式，并同步修正subject/picture中的外观、数量和人物关系，不能仅替换编号保留矛盾描述。`,
+        });
       }
       const slot = entry.slots[slotIndex];
       // Choose the existing generation ratio nearest to the actual slot, never a new layout.

@@ -285,10 +285,15 @@ test('v2 reuses a saved concise revision and its supplied page reference without
   assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(value));
  }finally{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('v2 continuation repairs only missing product selections and reuses the signed repair',async()=>{
+for (const kind of ['missing','conflicting']) test(`continuation repairs only ${kind} product selections and reuses the signed repair`,async()=>{
  const {planCampaign}=require('./campaign-workflow.cjs'),{createHash}=require('crypto');
  const {profile,value}=editorialFixture(true),bad=structuredClone(value);
- bad.content.modules[1].visuals[0].evidenceIds=[];bad.content.modules[1].visuals[0].visualPlan.designIds=[];
+ if(kind==='conflicting'){
+  profile.studio=createStudio('bags',{modules:['signboard'],preserveProducts:true},{version:3});
+  bad.content.modules[1].visuals[0].evidenceIds=['product-1'];
+ }else{
+  bad.content.modules[1].visuals[0].evidenceIds=[];bad.content.modules[1].visuals[0].visualPlan.designIds=[];
+ }
  bad.content.modules[1].visuals[0].subject='多款手袋的群像';
  const recognitionState={...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'完整包型'}],freedom:'背景构图',avoid:'不换商品'}};
  const draft=compileCreative(value,recognition,profile,{draft:true}).creative;
@@ -337,6 +342,80 @@ test('v2 continuation repairs only missing product selections and reuses the sig
   assert.equal(rejectedCalls,1);assert.equal(run.state.plan,undefined);assert.equal(run.state.imageGenerationCallsByThisTool,0);
  }finally{if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('conflicting original products keep structured diagnostics without silently choosing either product',()=>{
+ const {referenceRepairTargets}=require('./studio-reference-repair.cjs');
+ const {profile,value}=editorialFixture(true),visual=value.content.modules[1].visuals[0];
+ visual.evidenceIds=['product-1'];visual.subject='原商品一的搭配';
+ const before=structuredClone(value);
+ assert.throws(()=>compileCreative(value,recognition,profile),error=>{
+  assert.equal(error.code,'STOREFRONT_PRODUCT_REFERENCES');
+  assert.equal(error.creativeDraft.reviewContext.requiredChanges.code,error.code);
+  const targets=referenceRepairTargets(error.creativeDraft,recognition,profile);
+  assert.equal(targets.length,1);assert.equal(targets[0].moduleIndex,1);
+  assert.deepEqual(targets[0].visual.evidenceIds,['product-1']);
+  assert.deepEqual(targets[0].visual.visualPlan.designIds,['design-2']);
+  assert.equal(targets[0].visual.subject,visual.subject);
+  return true;
+ });
+ assert.deepEqual(value,before);
+ // Missing selections are one issue per image, even when one list remains.
+ visual.visualPlan.designIds=[];
+ const incomplete=compileCreative(value,recognition,profile,{draft:true});
+ assert.equal(incomplete.reviewContext.requiredChanges.referenceIssues.length,1);
+ assert.equal(referenceRepairTargets(incomplete,recognition,profile).length,1);
+ // A broken collection source is not eligible for a visual-only repair.
+ value.content.collection[0].sourceEvidenceId='product-999';
+ assert.equal(referenceRepairTargets(compileCreative(value,recognition,profile,{draft:true}),recognition,profile),null);
+});
+
+for(const outcome of ['valid','invalid','transport'])test(`first revision repairs isolated product conflicts once (${outcome})`,async()=>{
+ const {planCampaign}=require('./campaign-workflow.cjs');
+ const {profile,value}=editorialFixture(true),bad=structuredClone(value);
+ bad.content.modules[1].visuals[0].evidenceIds=['product-1'];
+ bad.content.modules[1].visuals[0].subject='原商品一的搭配';
+ const source=value.content.modules[1].visuals[0];
+ const patch={repairs:[{moduleIndex:1,visualIndex:0,designIds:source.visualPlan.designIds,
+  subject:source.subject,picture:source.visualPlan.picture,difference:source.visualPlan.difference}]};
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'first-reference-repair-')),previous=process.env.DASHSCOPE_API_KEY;
+ process.env.DASHSCOPE_API_KEY='offline-placeholder';let calls=0;
+ try{
+  const inputs=[];
+  for(let i=1;i<=4;i++){
+   const file=`input-${i}.jpg`;
+   await sharp({create:{width:100,height:100,channels:3,background:'#eee'}}).jpeg().toFile(path.join(dir,file));inputs.push({file});
+  }
+  const run={folder:dir,state:{inputs,recognition:{...recognition,businessScope:{summary:'手袋经营',categories:[{category:'手袋',traits:'完整包型'}],freedom:'背景构图',avoid:'不换商品'}},planningRequestAttempts:0,imageGenerationCallsByThisTool:0}};
+  const execute=planCampaign(run,profile,()=>{},{reuse:false,setStage:()=>{},fetcher:async(url,init)=>{
+   calls++;assert.ok(calls<=3,'no automatic retry or full-page fallback');
+   const request=JSON.parse(init.body),input=JSON.parse(request.input.messages[1].content[0].text);
+   assert.doesNotMatch(request.model,/image/);
+   if(calls===3){
+    assert.equal(input.draft,undefined);assert.equal(input.visuals.length,1);
+    assert.equal(input.visuals[0].moduleIndex,1);assert.match(input.visuals[0].problem,/商品选择冲突/);
+    assert.equal(run.state.plan,undefined);
+    if(outcome==='transport')throw Error('offline transport failure');
+   }
+   const response=calls===1?value:calls===2?bad:outcome==='valid'?patch:{repairs:[]};
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{text:JSON.stringify(response)}]},finish_reason:'stop'}]}}),{status:200});
+  }});
+  if(outcome==='valid'){
+   await execute;
+   assert.deepEqual(run.state.contentPlan,compileCreative(value,recognition,profile).creative.content);
+   await planCampaign(run,profile,()=>{},{reuse:true,setStage:()=>{},fetcher:async()=>{throw Error('Saved repair must be reusable');}});
+  }else{
+   await assert.rejects(execute);assert.equal(run.state.plan,undefined);
+  }
+  assert.equal(calls,3);assert.equal(run.state.planningRequestAttempts,3);
+  assert.equal(run.state.imageGenerationCallsByThisTool,0);
+  assert.equal(fs.readFileSync(path.join(dir,'design-response.txt'),'utf8'),JSON.stringify(bad));
+  assert.ok(!fs.existsSync(path.join(dir,'design-attempt-2-call.json')));
+ }finally{
+  if(previous===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=previous;
+  if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+});
+
 test('targeted product repair rejects guessed IDs, duplicate targets, broad edits and unrelated failures',()=>{
  const {referenceRepairTargets,applyReferenceRepair}=require('./studio-reference-repair.cjs');
  const {profile,value}=editorialFixture(true);
