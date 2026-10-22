@@ -62,6 +62,24 @@ test('HTTP clients must configure their own keys; save, clear, reload and origin
  assert.equal((await request('ark',null,'DELETE')).status,200);
  const state=await (await fetch(url+'/api/credentials',{headers:{cookie}})).json();assert.equal(state.bailian.configured,true);assert.equal(state.ark.configured,false);
 });
+test('explicit local setup connects a launched browser once without exposing keys to ordinary visitors',async t=>{
+ const {url,root}=await serverFixture(t),runs=path.join(root,'runs'),{localLink,redeem}=require('./local-connection.cjs');
+ assert.equal(localLink(runs,url),url);
+ const token='f'.repeat(64),vault=createVault(path.join(runs,'.credentials'));
+ for(const provider of ['bailian','ark'])await vault.checkAndSave(token,provider,good,{fetcher:success});
+ fs.writeFileSync(path.join(runs,'.credentials/local-owner.json'),JSON.stringify({token}));
+ const link=localLink(runs,url),ticket=new URL(link).hash.slice('#connect='.length);
+ assert.throws(()=>redeem(runs,ticket,'192.168.1.50'),/本机/);
+ const {chromium}=require('playwright-core'),browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();await page.goto(link);await page.waitForFunction(()=>document.querySelector('#credentials-open').dataset.connected==='true');
+ assert.equal(new URL(page.url()).hash,'');assert.equal(await page.locator('#plan').isDisabled(),false);
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#credentials-open').dataset.connected==='true');
+ assert.equal((await (await fetch(url+'/api/config')).json()).configured,false);
+ assert.equal((await fetch(url+'/api/credentials/local-connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket})})).status,400);
+ assert(fs.existsSync(path.join(runs,'.credentials/last-local-connection.json')));
+ const expired=localLink(runs,url),expiredTicket=new URL(expired).hash.slice('#connect='.length),claimFile=path.join(runs,'.credentials/claims',require('node:crypto').createHash('sha256').update(expiredTicket).digest('hex')+'.json');
+ fs.writeFileSync(claimFile,JSON.stringify({token,expires:0}));assert.throws(()=>redeem(runs,expiredTicket,'127.0.0.1'),/过期/);
+});
 
 test('desktop and mobile key UI handles failure, automatic save, refresh, replacement and clearing without model generation',async t=>{
  const {url}=await serverFixture(t),{chromium}=require('playwright-core');

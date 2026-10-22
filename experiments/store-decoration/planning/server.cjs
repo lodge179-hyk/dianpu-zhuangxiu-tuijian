@@ -77,6 +77,12 @@ async function handle(req, res) {
     if (req.method !== 'GET' && req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: '来源不允许' });
     const url = new URL(req.url, `http://127.0.0.1:${port}`), pathname = decodeURIComponent(url.pathname);
     if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { application: 'chengjing', version: 1, active: planning || locks.size > 0 });
+    if (req.method === 'POST' && pathname === '/api/credentials/local-connect') {
+      const request=JSON.parse((await body(req,2048)).toString('utf8'));
+      const token=require('./local-connection.cjs').redeem(root,request.ticket,req.socket.remoteAddress);
+      res.setHeader('Set-Cookie',`chengjing_credentials=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
+      return json(res,200,credentials.status(token));
+    }
     if (pathname === '/api/credentials') {
       const token = credentials.ensure(req, res);
       if (req.method === 'GET') return json(res, 200, credentials.status(token));
