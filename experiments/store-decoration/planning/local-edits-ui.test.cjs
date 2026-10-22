@@ -25,7 +25,15 @@ test('local edits connect real UI and routes: select, discuss, quote, apply, rec
   await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#result-badge').textContent==='已完成');
   await page.locator('#edit-toggle').click();assert.equal(await page.locator('#studio-form').isVisible(),false);assert.equal(await page.locator('#edit-send').isDisabled(),true);
   await page.frameLocator('#frame').locator('#hero [data-asset-id="first"]').click();await page.waitForFunction(()=>document.querySelector('#edit-context').textContent.includes('第 1 张'));assert.match(await page.locator('#edit-context').innerText(),/第 1 张/);assert.equal(await page.locator('[aria-label="只调整第 1 张"]').getAttribute('aria-pressed'),'true');
-  await page.locator('#edit-instruction').fill('背景调浅一点，保留商品和文字');await page.locator('#edit-send').click();await page.getByRole('button',{name:'应用修改 · 图片约 ¥0.60',exact:true}).waitFor();
+  const input=page.locator('#edit-instruction');
+  await input.press('Enter');assert.equal(calls().length,0,'empty Enter must not send');
+  await input.fill('背景调浅一点');await input.press('Shift+Enter');
+  assert.equal(await input.inputValue(),'背景调浅一点\n');assert.equal(calls().length,0,'Shift+Enter only inserts a newline');
+  await input.fill('背景调浅一点，保留商品和文字');
+  await input.dispatchEvent('compositionstart');await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true});await input.dispatchEvent('compositionend');
+  await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:229});
+  await input.dispatchEvent('keydown',{key:'Enter',code:'Enter',repeat:true});assert.equal(calls().length,0,'IME confirmation and held Enter must not send');
+  await input.press('Enter');await page.getByRole('button',{name:'应用修改 · 图片约 ¥0.60',exact:true}).waitFor();
   assert.equal(calls().filter(x=>x.kind==='planner').length,1);assert.equal(calls().filter(x=>x.kind==='image').length,0);
   await page.screenshot({path:path.join(proof,'desktop-proposal.png'),animations:'disabled'});
   await page.getByRole('button',{name:'应用修改 · 图片约 ¥0.60',exact:true}).evaluate(b=>{b.click();b.click();});await page.getByRole('button',{name:'恢复修改前',exact:true}).waitFor();assert.equal(calls().filter(x=>x.kind==='image').length,1);

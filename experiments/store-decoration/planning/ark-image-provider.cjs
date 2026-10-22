@@ -73,6 +73,7 @@ async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch, re
     body.prompt = referenceGuide + '\n\n' + batch.prompt;
   }
   if(products.records.length)body.prompt = '【保真原图，最高商品身份依据】\n'+products.records.map(r=>`附件${r.attachment}是用户上传的第${r.imageIndex}张原图。${r.products.map(p=>p.evidenceId+'：'+p.description).join('；')}。只取指定商品外观，不取截图UI、价格或无关背景；不要替换成视觉案例中的商品。`).join('\n')+'\n\n'+body.prompt;
+  body.prompt=require('./signboard-presentation.cjs').withSignboardGuidance(body.prompt,plan,batch);
   // Reserve synchronously with the call audit before any network request.
   // Uncertain/failed requests remain reserved; no optimistic refund or auto retry.
   if(fs.existsSync(path.join(folder,`${stage}-call.json`)))throw Error('此图片请求已有记录，请继续恢复已有结果，不能覆盖计费记录。');

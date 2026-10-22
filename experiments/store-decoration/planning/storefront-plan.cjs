@@ -43,7 +43,7 @@ function compileStorefront(brief, value, recognition, profile) {
       m.visuals.forEach((v, j) => {
         if (!(v.copy.heading || v.copy.body)) return;
         const reason = entry.family === 'navigation' ? '圆形导航使用独立原生名称caption，图片copy不承载设计文案；请同步调整图文构图。'
-          : entry.family === 'signboard' && v.copy.placement !== 'top' ? '招牌下方36%属于平台固定身份区；有设计文案时copy.placement必须为top，并同步调整picture的上部排字与留白。' : null;
+          : entry.family === 'signboard' && v.copy.placement !== 'top' ? '招牌的原生信息叠加在背景下部；有设计文案时copy.placement必须为top以免文字被控件遮住，背景仍须连续铺满整个槽位，不预留底部空白条。' : null;
         if (reason) structureIssues.push({ path: `content.modules.${i}.visuals.${j}.copy`, component: m.type, reason });
       });
     });
@@ -179,7 +179,7 @@ function compileStorefront(brief, value, recognition, profile) {
       }
       const copyBrief = copyNeedsReview ? '本图文案排版尚未满足交付条件，具体原因见copyIssues；须经画面设计修订，不能生图。'
         : artwork ? artworkBrief(artwork) : '本图无设计文字，按内容构图。';
-      const layoutBrief = `章节：${item.chapter}。本模块讲清：${item.message}。衔接：${item.transition || '开场'}。真实组件${item.type}第${slotIndex + 1}槽，显示${slot.width}×${slot.height}。模块外固定白色，不依赖全页染色。${copyBrief}${signboard ? '本图是招牌背景，下方36%保留平静空间给平台头像、店名和数据；重要主体放上部，不绘制这些原生控件。' : ''}${role === 'category' ? '主体置于中央65%，适应圆形裁剪。' : ''}`;
+      const layoutBrief = `章节：${item.chapter}。本模块讲清：${item.message}。衔接：${item.transition || '开场'}。真实组件${item.type}第${slotIndex + 1}槽，显示${slot.width}×${slot.height}。模块外固定白色，不依赖全页染色。${copyBrief}${signboard ? require('./signboard-presentation.cjs').signboardGuidance : ''}${role === 'category' ? '主体置于中央65%，适应圆形裁剪。' : ''}`;
       assets.push({ id, aspect, subject: visual.subject, composition: visual.visualPlan.picture.slice(0, 300),
         ...(studio ? {imageForm:visual.imageForm} : {}),
         ...(studio?.options.preserveProducts ? {productReferences:[...new Set(visual.visualPlan.designIds.map(id=>designs.get(id).sourceEvidenceId))].filter(id=>evidence.has(id)&&evidence.get(id).imageIndex).map(id=>({evidenceId:id,imageIndex:evidence.get(id).imageIndex,description:evidence.get(id).description}))} : {}),

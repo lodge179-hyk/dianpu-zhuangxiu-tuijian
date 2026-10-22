@@ -5,6 +5,7 @@ const {quoteImage,editImage}=require('./local-edit-image.cjs');
 const {compose}=require('./compose.cjs');
 const {validatePlan}=require('./plan.cjs');
 const {visualProfileFor}=require('./visual-profile.cjs');
+const {signboardPresentation}=require('./signboard-presentation.cjs');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const activeStatuses=['planning','generating','committing','restoring'];
 const renderFiles=['plan.json','page.json','shop.html','layout.json','generation-batches.json'];
@@ -72,15 +73,18 @@ function changedPlan(run,e,changes){
 async function planEdit(run,e,save,{fetcher,ask=askJson}={}){
   try{
     const m=target(run,e.moduleId,e.assetIds),assets=run.state.plan.assets.filter(a=>e.assetIds.includes(a.id));
-    const images=[];for(const a of assets){const data=await sharp(path.join(run.folder,'assets',a.id+'.png')).resize({width:1200,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer();images.push('data:image/jpeg;base64,'+data.toString('base64'));}
+    const images=[];for(const a of assets){const data=await sharp(fs.readFileSync(path.join(run.folder,'assets',a.id+'.png'))).resize({width:1200,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer();images.push('data:image/jpeg;base64,'+data.toString('base64'));}
+    const presentation=signboardPresentation(m.type);
     const context={request:e.instruction,selected:{moduleId:m.id,assetIds:e.assetIds},module:m,assets,shop:run.state.plan.shop,style:run.state.plan.style,
+      ...(presentation?{presentation}:{}),
       preserveProducts:!!run.state.plan.studio?.options.preserveProducts,
       neighbours:run.state.plan.modules.slice(Math.max(0,run.state.plan.modules.indexOf(m)-1),run.state.plan.modules.indexOf(m)+2).filter(x=>x.id!==m.id).map(x=>({type:x.type,purpose:x.purpose})),
       attachments:assets.map((a,i)=>({attachment:i+1,assetId:a.id})),
       conversation:(run.state.localEdits||[]).filter(x=>x.moduleId===m.id&&x.id!==e.id).slice(-12).map(x=>({user:x.instruction,assistant:x.message,status:x.status,assets:x.assetIds}))};
     const system='你是店铺局部设计编辑。理解用户针对已选模块/图片的自然语言调整，保持其他满意部分。附件是当前真实画面，原描述仅作背景，当前画面与本次要求优先。只修改selected.assetIds内确有必要修改的图片；不要为了凑齐模块重生全部图片。图片内的字必须通过图片编辑修改；模块外的原生文字使用text字段。导航labels与橱窗titles需返回完整数组，但未选图的标题保持原样。shopName只适用于招牌，text.text只适用于文字模块。不要改模块类型、顺序、尺寸或增加图片。若用户要求超出该局部范围或存在必须澄清的歧义，在message直接询问，并返回空images与空text；不要谎称已修改。只输出JSON：{"message":"将如何修改，或需要澄清的问题","images":[{"assetId":"已选编号","prompt":"针对附件原图的明确编辑指令，写清保留什么及改变什么"}],"text":{}}。图内文案有变化时，在对应images项附copy:{"heading":"新标题","body":"新正文"}同步文字记录，未改文字不需要copy。只列需要的字段，没有文字变化用{}，没有图片变化用[]。尽量直接执行清楚的要求，不让用户重新设计方案。报价与费用由程序计算，不自行承诺。';
     run.state.planningRequestAttempts=(run.state.planningRequestAttempts||0)+1;run.state.localEditPlanningRequests=(run.state.localEditPlanningRequests||0)+1;save(run.folder,run.state);
-    const result=await ask(recordFolder(run,e.id),'interpret',system,context,{images,jsonMode:false,maxTokens:6000,fetcher});
+    const displayRules=presentation?'\n【当前招牌组件显示规则】'+presentation.instruction+'这是当前组件的真实显示方式，优先于旧方案和历史对话中为平台信息预留固定留白的描述。用户要求去除底部留白时，应提出连续铺满背景的图片修改，不把旧留白当作必须保留的设计。':'';
+    const result=await ask(recordFolder(run,e.id),'interpret',system+displayRules,context,{images,jsonMode:false,maxTokens:6000,fetcher});
     const checked=changedPlan(run,e,result.value);e.changes=checked.changes;e.message=e.changes.message;
     e.quoteFen=e.changes.images.reduce((sum,c)=>sum+quoteImage(run.state.plan,run.state.plan.assets.find(a=>a.id===c.assetId)).reservedFen,0);
     const hasText=JSON.stringify(checked.plan)!==JSON.stringify(run.state.plan);
@@ -118,10 +122,12 @@ async function applyEdit(run,e,save,{fetcher,generate=editImage}={}){
     const folder=recordFolder(run,e.id),sources=[];
     for(const c of e.changes.images){
       const raw=await generate(run,folder,c,{fetcher,onRequest:quote=>{e.reservedFen+=quote.reservedFen;run.state.imageGenerationCallsByThisTool=(run.state.imageGenerationCallsByThisTool||0)+1;run.state.localEditImageRequests=(run.state.localEditImageRequests||0)+1;persist(run,e,save);}});
-      const meta=await sharp(path.join(folder,'before',c.assetId+'.png')).metadata();
+      const meta=await sharp(fs.readFileSync(path.join(folder,'before',c.assetId+'.png'))).metadata();
       const output=path.join(folder,'after',c.assetId+'.png');fs.mkdirSync(path.dirname(output),{recursive:true});
-      // Single-image editing: preserve every generated pixel, never detect/crop a multi-panel sheet.
-      await sharp(raw,{limitInputPixels:40000000}).resize(meta.width,meta.height,{fit:'contain',background:run.state.plan.style.palette[0]||'#ffffff'}).png().toFile(output);
+      // Signboards use the platform's cover behavior; contain would bake a
+      // palette strip into the image behind the native identity overlay.
+      const signboard=signboardPresentation(plan.modules.find(m=>m.id===e.moduleId).type);
+      await sharp(raw,{limitInputPixels:40000000}).resize(meta.width,meta.height,signboard?{fit:'cover',position:'centre'}:{fit:'contain',background:run.state.plan.style.palette[0]||'#ffffff'}).png().toFile(output);
       sources.push({id:c.assetId,file:output});
     }
     commit(run,e,plan,sources,save,'applied');

@@ -1,5 +1,5 @@
 (() => {
- let open=false,runId=null,moduleId=null,assetId=null,sending=false,lastAttempt=null,renderKey='',draftKey='';
+ let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='';
  const drafts=new Map(),panel=$('edit-panel'),input=$('edit-instruction');
  const module=()=>current?.plan?.modules.find(m=>m.id===moduleId);
  const selectedAssets=()=>assetId?[assetId]:module()?.props.assetIds||[];
@@ -76,7 +76,13 @@
   }catch(e){notice('edit-error',e.message,true);}finally{sending=false;render();}
  };
  input.oninput=()=>{remember();$('edit-send').disabled=sending||busy||!input.value.trim();};
- input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('edit-form').requestSubmit();}};
+ input.oncompositionstart=()=>{composing=true;};
+ input.oncompositionend=()=>{composing=false;};
+ input.onkeydown=e=>{
+  if(e.key!=='Enter'||e.shiftKey||e.isComposing||composing||e.keyCode===229)return;
+  e.preventDefault();
+  if(!e.repeat&&!$('edit-send').disabled)$('edit-form').requestSubmit();
+ };
  $('edit-toggle').onclick=()=>toggle(!open);$('edit-close').onclick=()=>toggle(false);
  window.addEventListener('resize',()=>{if(open)requestAnimationFrame(()=>{$('edit-messages').scrollTop=$('edit-messages').scrollHeight;});});
  window.addEventListener('message',event=>{

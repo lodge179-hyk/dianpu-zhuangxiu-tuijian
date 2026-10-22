@@ -3,10 +3,11 @@ const {imageSettings,MODEL}=require('./ark-image-provider.cjs');
 const {writeJson,recoverSheet}=require('./qwen-provider.cjs');
 const {costFen,pricing,sizeFor}=require('./image-budget.cjs');
 const {prepareProductReferences}=require('./product-references.cjs');
+const {signboardPresentation}=require('./signboard-presentation.cjs');
 
 async function inputsFor(run,asset){
   const current=path.join(run.folder,'assets',asset.id+'.png');
-  const bytes=await sharp(current).resize({width:2400,height:2400,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+  const bytes=await sharp(fs.readFileSync(current)).resize({width:2400,height:2400,fit:'inside',withoutEnlargement:true}).png().toBuffer();
   const original=await prepareProductReferences(run.folder,{studio:run.state.plan.studio,productReferences:asset.productReferences||[]},1);
   return {images:['data:image/png;base64,'+bytes.toString('base64'),...original.images],records:original.records};
 }
@@ -23,10 +24,12 @@ async function editImage(run,folder,change,{fetcher=fetch,onRequest=()=>{}}={}){
   if(fs.existsSync(path.join(folder,audit)))throw Error('这张图已有一次请求记录但未取得可恢复结果；为避免重复收费，没有重新调用。请重新发送调整要求。');
   const c=imageSettings();if(c.model!==MODEL||!c.key)throw Error('请检查火山 Seedream 5 Pro 配置，未发起图片修改。');
   const {images,records}=await inputsFor(run,asset),quote=quoteImage(run.state.plan,asset);
+  const presentation=signboardPresentation(run.state.plan.modules.find(m=>m.props.assetIds.includes(asset.id))?.type);
   const prompt=[
     '编辑附件1这一张现有店铺素材，只输出修改后的单张完整画面。保持原画幅比例，不生成总图、分格、分隔线、预览界面或说明文字。',
     '遵循本次修改要求，未提及的商品、构图与文字尽量保留；文字修改必须在图内清晰排版，避免遮住商品。',
     '本次修改：'+change.prompt,
+    presentation?'【招牌的实际展示方式，覆盖旧描述中的平台留白要求】'+presentation.instruction+'输出完整的 '+presentation.background.width+'×'+presentation.background.height+' 比例背景，比例有微小偏差时组件会等比铺满，不通过加边填色凑尺寸。':'',
     change.copy?'修改后的图中文字：标题“'+change.copy.heading+'”；正文“'+change.copy.body+'”。对应标题与正文按此替换；其他未涉及的内容保持原样。':'',
     records.length?'其余附件是用户原商品身份依据；只使用指定商品，保持外观、材质、颜色和结构，不继承截图UI。'+records.map(r=>`附件${r.attachment}：${r.products.map(p=>p.description).join('；')}`).join('\n'):'以附件1中的商品和本次要求为依据。',
   ].join('\n');

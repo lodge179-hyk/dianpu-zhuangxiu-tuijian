@@ -41,6 +41,13 @@ test('missing or mismatched Ark configuration never falls back to another model'
   await assert.rejects(generateSheet(f.folder, f.plan, f.batch, 1, { fetcher }), /ARK_API_KEY/);
   assert.equal(calls, 0);
 });
+
+test('saved signboard batches receive the current overlay contract at dispatch without changing their layout or adding calls',async t=>{
+ const {folder,plan,batch}=setup(t);plan.modules=[{type:'signboard.default',props:{assetIds:['overview']}}];plan.assets[0].aspect='483:258';batch.prompt='旧方案：下方36%留白供平台身份信息使用。';
+ const bytes=await sharp({create:{width:80,height:40,channels:3,background:'#112233'}}).png().toBuffer();let calls=0;
+ await generateSheet(folder,plan,batch,1,{fetcher:async(_url,init)=>{calls++;const b=JSON.parse(init.body);assert.ok(b.prompt.indexOf('覆盖旧方案中的平台留白要求')>b.prompt.indexOf(batch.prompt));assert.match(b.prompt,/原生信息及其渐变由平台叠加/);assert.match(b.prompt,/包括原生头像、店名和数据后方/);return new Response(JSON.stringify({data:[{b64_json:bytes.toString('base64')}]}));}});
+ assert.equal(calls,1);assert.equal(batch.prompt,'旧方案：下方36%留白供平台身份信息使用。');assert.deepEqual(batch.rows,[['overview']]);
+});
 test('Ark errors and uncertain transport are saved once, without automatic retry', async t => {
   const f = setup(t); let calls = 0;
   await assert.rejects(generateSheet(f.folder, f.plan, f.batch, 1, { fetcher: async () => { calls++; return new Response(JSON.stringify({ error: { code: 'AccountOverdueError', message: process.env.ARK_API_KEY } }), { status: 403 }); } }), /余额.*没有自动重试/);

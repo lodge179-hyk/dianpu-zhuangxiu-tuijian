@@ -170,7 +170,7 @@ function buildBatches(plan, excludedAssetIds = [], visualProfile = null) {
   return pending.map((batch, index) => {
     const rowWeights = batch.rows.map(row => 1 / (row.length * aspectRatios[lookup.get(row[0]).aspect]));
     const total = rowWeights.reduce((a, b) => a + b, 0);
-    const prompt = plan.studio ? require('./studio-generation.cjs').studioBatchPrompt(plan,batch,lookup,rowWeights,total,visualProfile) : plan.imageMode === 'category-inspired' ? productBatchPrompt(plan, batch, lookup, rowWeights, total, index, visualProfile) : [
+    let prompt = plan.studio ? require('./studio-generation.cjs').studioBatchPrompt(plan,batch,lookup,rowWeights,total,visualProfile) : plan.imageMode === 'category-inspired' ? productBatchPrompt(plan, batch, lookup, rowWeights, total, index, visualProfile) : [
       'Create ONE asset sheet for an art-directed store campaign. Each panel is an independent finished visual in the medium specified by its brief, not a website or UI. Do not default every panel to a product packshot.',
       lock,
       plan.artDirection ? `Page concept: ${plan.artDirection.concept}. Narrative and visual hierarchy: ${plan.artDirection.narrative}. Shared anchors: ${plan.artDirection.anchors.join('; ')}. The page focal asset is ${plan.artDirection.focalAssetId}; give supporting visuals quieter or closer framing instead of making every panel compete as a hero. Follow each panel brief; do not repeat the same subject just to create unity.` : '',
@@ -182,6 +182,7 @@ function buildBatches(plan, excludedAssetIds = [], visualProfile = null) {
       'Keep focal content inside a generous safe area for ratio correction. For navigation photos keep the subject inside the central 65% for a circular crop. Signboard backgrounds leave the lower 35% uncluttered for fixed shop information. Intentional partial garment framing is allowed.',
       'Do not render text, panel labels, numbers, logos, watermarks, prices, navigation, buttons or other UI. Goods are illustrative examples, not a claim to reproduce an actual customer SKU.',
     ].filter(Boolean).join('\n\n');
+    prompt=require('./signboard-presentation.cjs').withSignboardGuidance(prompt,plan,batch);
     return { ...batch, ...(plan.studio ? { studio:plan.studio, productReferences: [...new Map(batch.rows.flat().flatMap(id=>lookup.get(id).productReferences||[]).map(p=>[p.evidenceId,p])).values()] } : {}), panelCount: batch.rows.flat().length, referenceBatchId: index && !(plan.studio?.version>=3) ? pending[index - 1].id : null, ...(usesGenerationReferences(visualProfile) ? { visualReferences: batchVisualReferences(plan, batch, visualProfile) } : {}), ...(usesReferenceBackground(visualProfile) ? { backgroundGuidance: visualProfile.visualSkill.backgroundGuidance } : {}), ...(usesDigitalCampaign(visualProfile) || usesCategoryCampaign(visualProfile) ? { campaignDomain: visualProfile.id } : {}), styleLock: lock, prompt };
   });
 }

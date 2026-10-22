@@ -5,6 +5,30 @@ async function fixture(t){const folder=fs.mkdtempSync(path.join(os.tmpdir(),'loc
 const start=(r,moduleId='hero',assetIds=['first'],instruction='背景调浅，保留商品')=>edits.startEdit(r,{requestId:randomUUID(),moduleId,assetIds,instruction},r.save).edit;
 async function proposal(r,e,changes){await edits.planEdit(r,e,r.save,{ask:async()=>({value:changes})});assert.equal(e.status,'proposed');}
 function provider(t){const key=process.env.ARK_API_KEY;process.env.ARK_API_KEY='offline-edit-test-key';t.after(()=>{if(key===undefined)delete process.env.ARK_API_KEY;else process.env.ARK_API_KEY=key;});}
+
+for(const [type,height]of [['signboard.default',258],['signboard.classic',224]])test(`${type}: interpretation and replacement use full background behind identity, without palette padding`,async t=>{
+ const r=await fixture(t);provider(t);
+ const m=r.state.plan.modules[0];m.type=type;m.props.assetIds=['sign-bg'];
+ r.state.plan.assets.push({id:'sign-bg',aspect:`483:${height}`,subject:'招牌背景',composition:'旧方案下方36%留白'});
+ r.state.plan.batches.push({id:'sign-batch',rows:[['sign-bg']]});
+ const before=await sharp({create:{width:483,height,channels:3,background:'#779e87'}}).png().toBuffer();fs.writeFileSync(path.join(r.folder,'assets/sign-bg.png'),before);
+ Object.assign(r.state,require('./compose.cjs').compose(r.folder,r.state.plan));r.state.filledAssets.push('sign-bg');r.save(r.folder,r.state);
+ const prompt=r.state.batches.find(b=>b.id==='sign-batch').prompt;assert.match(prompt,/连续铺满整个图片槽位/);assert.match(prompt,/覆盖旧方案/);
+ const unaffected=fs.readFileSync(path.join(r.folder,'assets/first.png')),e=start(r,m.id,['sign-bg'],'去掉下方留白，让背景铺满');
+ let interpreted=0;
+ await edits.planEdit(r,e,r.save,{ask:async(_folder,_stage,system,input)=>{
+  interpreted++;assert.equal(input.presentation.background.fit,'cover');assert.equal(input.presentation.background.height,height);assert.equal(input.presentation.backgroundContinuesBehindIdentity,true);
+  assert.ok(input.presentation.identityOverlay[1]<height);assert.match(system,/优先于旧方案和历史对话/);
+  return {value:{message:'背景连续延伸到信息层后方。',images:[{assetId:'sign-bg',prompt:'延展暖色光影铺满背景'}]}};
+ }});assert.equal(interpreted,1);assert.equal(e.status,'proposed');
+ // A different provider aspect used to create top/bottom palette bands.
+ const raw=await sharp({create:{width:600,height:180,channels:3,background:'#3579b2'}}).png().toBuffer();let calls=0;
+ await edits.applyEdit(r,e,r.save,{fetcher:async(_url,options)=>{calls++;const body=JSON.parse(options.body);assert.match(body.prompt,/原生信息及其渐变由平台叠加/);assert.match(body.prompt,/不通过加边填色/);return {ok:true,status:200,json:async()=>({data:[{b64_json:raw.toString('base64')}]})};}});
+ assert.equal(e.status,'applied');assert.equal(calls,1);const file=path.join(r.folder,'assets/sign-bg.png'),meta=await sharp(file).metadata(),stats=await sharp(file).stats();assert.deepEqual([meta.width,meta.height],[483,height]);
+ assert.deepEqual(stats.channels.slice(0,3).map(c=>[c.min,c.max]),[[53,53],[121,121],[178,178]],'background must reach every output edge without added color');
+ assert.deepEqual(fs.readFileSync(path.join(r.folder,'assets/first.png')),unaffected);
+ edits.restoreEdit(r,e,r.save);assert.deepEqual(fs.readFileSync(file),before);
+});
 test('single-image edit uses existing pixels, stays outside initial budget, updates export and restores exactly',async t=>{
  const r=await fixture(t);provider(t);const before=fs.readFileSync(path.join(r.folder,'assets/first.png')),untouched=fs.readFileSync(path.join(r.folder,'assets/second.png'));
  fs.writeFileSync(path.join(r.folder,'structure-1-attempt-1-call.json'),JSON.stringify({provider:'volcengine',reservedFen:500,status:'completed'}));
