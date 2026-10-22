@@ -121,7 +121,7 @@ let dragDepth=0;
 for(const name of ['dragenter','dragover'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();if(name==='dragenter')dragDepth++;if(!busy&&!exporting)$('upload-surface').classList.add('dragging');});
 for(const name of ['dragleave','drop'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();dragDepth=name==='drop'?0:Math.max(0,dragDepth-1);if(!dragDepth)$('upload-surface').classList.remove('dragging');if(name==='drop')addFiles(e.dataTransfer.files);});
 document.addEventListener('paste',e=>{if(e.target.matches('input[type=text],textarea,[contenteditable]'))return;const files=e.clipboardData?.files;if(files?.length){e.preventDefault();addFiles(files);}});
-$('generation-mode').onchange=()=>{categoryChosen=true;renderStyles();};$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
+$('generation-mode').onchange=()=>{categoryChosen=true;renderStyles();setDetailsOpen($('design-preferences'),true);};$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
 let activeCategory=0;
 const categoryModes=()=>config.studio.modes.filter(m=>!m.legacy||m.id===$('generation-mode').value);
 function closeCategory(){expandPicker($('category-trigger'),$('category-options'),false);$('category-trigger').removeAttribute('aria-activedescendant');}
@@ -131,7 +131,7 @@ function openCategory(){if(!config||busy||exporting)return;placeCategories();exp
 function chooseCategory(index,{focus=true}={}){
  if(busy||exporting)return;
  const mode=categoryModes()[index],style=mode.id===$('generation-mode').value?options().styleId:'auto';
- categoryChosen=true;$('generation-mode').value=mode.id;renderStyles(style);closeCategory();if(focus)$('category-trigger').focus();
+ categoryChosen=true;$('generation-mode').value=mode.id;renderStyles(style);setDetailsOpen($('design-preferences'),true);closeCategory();if(focus)$('category-trigger').focus();
 }
 function renderCategories(){
  $('category-options').replaceChildren();categoryModes().forEach((mode,index)=>{const item=el('div',undefined,'category-option');const label=mode.id==='general'?'通用设计':mode.name;item.append(el('span',label),el('small',mode.scope||''));item.setAttribute('aria-label',label);item.id='category-'+mode.id;item.dataset.value=mode.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(mode.id===$('generation-mode').value));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseCategory(index);$('category-options').append(item);});$('category-trigger').disabled=false;
