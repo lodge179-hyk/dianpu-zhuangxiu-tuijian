@@ -2,6 +2,51 @@
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const visible=(id,show)=>$(id).classList.toggle('hidden',!show);
+// Shared in-flow disclosure: reversing a click starts at the current height,
+// and closing content leaves the tab order before its visual transition ends.
+const disclosureAnimations=new WeakMap(),reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function reveal(content,expanded,finish=()=>{},animate=true){
+ const start=content.getBoundingClientRect().height;
+ disclosureAnimations.get(content)?.cancel();disclosureAnimations.delete(content);
+ content.classList.remove('hidden');content.inert=!expanded;content.style.overflow='';
+ const end=expanded?content.getBoundingClientRect().height:0;
+ const done=()=>{content.style.overflow='';content.classList.toggle('hidden',!expanded);finish();};
+ if(!animate||reduceMotion.matches||start===end){done();return;}
+ content.style.overflow='hidden';
+ const animation=content.animate([{height:start+'px',opacity:start?1:0},{height:end+'px',opacity:expanded?1:0}],{duration:220,easing:'cubic-bezier(.2,.7,.2,1)'});
+ disclosureAnimations.set(content,animation);
+ animation.finished.then(()=>{if(disclosureAnimations.get(content)!==animation)return;disclosureAnimations.delete(content);animation.cancel();done();},()=>{});
+}
+function expandPicker(trigger,content,expanded){
+ if(trigger.getAttribute('aria-expanded')===String(expanded))return;
+ trigger.setAttribute('aria-expanded',String(expanded));reveal(content,expanded);
+}
+function revealOption(list,item){
+ const top=item.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop;
+ // The opening animation starts at zero height. Use its final viewport size
+ // so the selected first row is not scrolled past while the list unfolds.
+ const height=disclosureAnimations.has(list)?Math.min(list.scrollHeight,parseFloat(getComputedStyle(list).maxHeight)||list.scrollHeight):list.clientHeight;
+ if(top<list.scrollTop)list.scrollTop=top;
+ else if(top+item.offsetHeight>list.scrollTop+height)list.scrollTop=top+item.offsetHeight-height;
+}
+function setDetailsOpen(details,expanded,animate=true){
+ const body=details.querySelector(':scope > .disclosure-content');
+ if(!body){details.open=expanded;return;}
+ if(details.dataset.expanded===String(expanded))return;
+ const wasOpen=details.open;details.dataset.expanded=String(expanded);
+ details.querySelector('summary').setAttribute('aria-expanded',String(expanded));
+ if(expanded&&!wasOpen){body.classList.add('hidden');details.open=true;}
+ reveal(body,expanded,()=>{details.open=expanded;},animate);
+}
+for(const details of document.querySelectorAll('details')){
+ const summary=details.querySelector(':scope > summary'),body=el('div',undefined,'disclosure-content');
+ for(const child of [...details.children])if(child!==summary)body.append(child);
+ details.append(body);details.dataset.expanded=String(details.open);body.inert=!details.open;
+ summary.setAttribute('aria-expanded',String(details.open));
+ if(!summary.querySelector('.disclosure-chevron')){const icon=el('span',undefined,'disclosure-chevron');icon.setAttribute('aria-hidden','true');summary.append(icon);}
+ summary.addEventListener('click',event=>{event.preventDefault();setDetailsOpen(details,details.dataset.expanded!=='true');});
+}
+$('upload-spec-trigger').onclick=()=>expandPicker($('upload-spec-trigger'),$('upload-spec'),$('upload-spec-trigger').getAttribute('aria-expanded')!=='true');
 let config=null,current=null,busy=false,exporting=false,poll=null,uploadQueue=Promise.resolve(),uploadPending=0,previewKey='',restoreToken=0,uploadRevision=0;
 let categoryChosen=false;
 const selectedImages=[];
@@ -74,17 +119,17 @@ let dragDepth=0;
 for(const name of ['dragenter','dragover'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();if(name==='dragenter')dragDepth++;if(!busy&&!exporting)$('upload-surface').classList.add('dragging');});
 for(const name of ['dragleave','drop'])$('upload-surface').addEventListener(name,e=>{e.preventDefault();dragDepth=name==='drop'?0:Math.max(0,dragDepth-1);if(!dragDepth)$('upload-surface').classList.remove('dragging');if(name==='drop')addFiles(e.dataTransfer.files);});
 document.addEventListener('paste',e=>{if(e.target.matches('input[type=text],textarea,[contenteditable]'))return;const files=e.clipboardData?.files;if(files?.length){e.preventDefault();addFiles(files);}});
-$('generation-mode').onchange=()=>{categoryChosen=true;renderStyles();$('design-preferences').open=true;};$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
+$('generation-mode').onchange=()=>{categoryChosen=true;renderStyles();setDetailsOpen($('design-preferences'),true);};$('preserve-products').onchange=updateSummary;$('shop-name').oninput=updateSummary;
 let activeCategory=0;
 const categoryModes=()=>config.studio.modes.filter(m=>!m.legacy||m.id===$('generation-mode').value);
-function closeCategory(){visible('category-options',false);$('category-trigger').setAttribute('aria-expanded','false');$('category-trigger').removeAttribute('aria-activedescendant');}
-function highlightCategory(index){const list=$('category-options'),items=[...list.children];activeCategory=(index+items.length)%items.length;items.forEach((n,i)=>n.classList.toggle('active',i===activeCategory));const item=items[activeCategory];$('category-trigger').setAttribute('aria-activedescendant',item.id);if(item.offsetTop<list.scrollTop)list.scrollTop=item.offsetTop;else if(item.offsetTop+item.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=item.offsetTop+item.offsetHeight-list.clientHeight;}
-function placeCategories(){const list=$('category-options'),r=$('category-trigger').closest('.category-field').getBoundingClientRect(),below=window.innerHeight-r.bottom-18,above=r.top-18,up=below<260&&above>below;list.dataset.placement=up?'above':'below';list.style.maxHeight=Math.min(430,Math.max(100,up?above:below))+'px';}
-function openCategory(){if(!config||busy||exporting)return;placeCategories();visible('category-options',true);$('category-trigger').setAttribute('aria-expanded','true');highlightCategory(categoryModes().findIndex(m=>m.id===$('generation-mode').value));}
+function closeCategory(){expandPicker($('category-trigger'),$('category-options'),false);$('category-trigger').removeAttribute('aria-activedescendant');}
+function highlightCategory(index){const list=$('category-options'),items=[...list.children];activeCategory=(index+items.length)%items.length;items.forEach((n,i)=>n.classList.toggle('active',i===activeCategory));const item=items[activeCategory];$('category-trigger').setAttribute('aria-activedescendant',item.id);revealOption(list,item);}
+function placeCategories(){$('category-options').style.maxHeight=Math.min(360,innerHeight*.45)+'px';}
+function openCategory(){if(!config||busy||exporting)return;placeCategories();expandPicker($('category-trigger'),$('category-options'),true);highlightCategory(categoryModes().findIndex(m=>m.id===$('generation-mode').value));}
 function chooseCategory(index,{focus=true}={}){
  if(busy||exporting)return;
  const mode=categoryModes()[index],style=mode.id===$('generation-mode').value?options().styleId:'auto';
- categoryChosen=true;$('generation-mode').value=mode.id;renderStyles(style);$('design-preferences').open=true;closeCategory();if(focus)$('category-trigger').focus();
+ categoryChosen=true;$('generation-mode').value=mode.id;renderStyles(style);setDetailsOpen($('design-preferences'),true);closeCategory();if(focus)$('category-trigger').focus();
 }
 function renderCategories(){
  $('category-options').replaceChildren();categoryModes().forEach((mode,index)=>{const item=el('div',undefined,'category-option');item.append(el('span',mode.name),el('small',mode.scope||''));item.setAttribute('aria-label',mode.name);item.id='category-'+mode.id;item.dataset.value=mode.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(mode.id===$('generation-mode').value));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseCategory(index);$('category-options').append(item);});$('category-trigger').disabled=false;
@@ -101,20 +146,19 @@ document.addEventListener('click',e=>{if(!e.target.closest('.category-field'))cl
 $('category-trigger').onblur=closeCategory;
 window.addEventListener('resize',()=>{if($('category-trigger').getAttribute('aria-expanded')==='true')placeCategories();});
 let recentItems=[],activeRecent=0;
-function closeRecent(){visible('recent-options',false);$('recent-runs').setAttribute('aria-expanded','false');$('recent-runs').removeAttribute('aria-activedescendant');}
+function closeRecent(){expandPicker($('recent-runs'),$('recent-options'),false);$('recent-runs').removeAttribute('aria-activedescendant');}
 function highlightRecent(index){
  if(!recentItems.length)return;
  activeRecent=(index+recentItems.length)%recentItems.length;
  const list=$('recent-options'),nodes=[...list.children];nodes.forEach((n,i)=>n.classList.toggle('active',i===activeRecent));
  const item=nodes[activeRecent];$('recent-runs').setAttribute('aria-activedescendant',item.id);
- if(item.offsetTop<list.scrollTop)list.scrollTop=item.offsetTop;else if(item.offsetTop+item.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=item.offsetTop+item.offsetHeight-list.clientHeight;
+ revealOption(list,item);
 }
 function openRecent(){
- if(busy||exporting)return;closeCategory();visible('recent-options',true);$('recent-runs').setAttribute('aria-expanded','true');
- placeRecent();
+ if(busy||exporting)return;closeCategory();placeRecent();expandPicker($('recent-runs'),$('recent-options'),true);
  highlightRecent(Math.max(0,recentItems.findIndex(r=>r.id===current?.id)));
 }
-function placeRecent(){$('recent-options').style.maxHeight=Math.max(100,Math.min(390,innerHeight-$('recent-runs').getBoundingClientRect().bottom-24))+'px';}
+function placeRecent(){$('recent-options').style.maxHeight=Math.min(320,innerHeight*.4)+'px';}
 function chooseRecent(index){const run=recentItems[index];if(!run||busy||exporting)return;closeRecent();restoreRun(run.id);}
 async function recentRuns(){
  try{
@@ -136,7 +180,6 @@ $('recent-runs').onkeydown=e=>{
 $('recent-runs').onblur=closeRecent;
 document.addEventListener('click',e=>{if(!e.target.closest('.recent-picker'))closeRecent();});
 window.addEventListener('resize',()=>{if($('recent-runs').getAttribute('aria-expanded')==='true')placeRecent();});
-$('recommended-modules').onclick=()=>{if(config)renderModules();};
 const fileData=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('图片读取失败'));r.readAsDataURL(file);});
 async function inputData(item){if(item.file)return fileData(item.file);const response=await fetch(item.url);if(!response.ok)throw Error('已保存的商品原图不可用，请重新上传。');return fileData(await response.blob());}
 $('studio-form').onsubmit=async e=>{
@@ -159,12 +202,11 @@ function show(state){
  current=state;clearTimeout(poll);storage.set('store-planning-run',state.id);history.replaceState(null,'','?run='+state.id);
  const pending=['planning','generating'].includes(state.status),total=state.plan?.assets.length||0,filled=state.plan?.assets.filter(a=>state.filledAssets?.includes(a.id)).length||0,complete=state.status==='ready'&&total>0&&filled===total&&!state.generationError;
  const studio=state.visualProfile?.studio||state.plan?.studio;
- visible('run-info',true);$('run-info').textContent=studio?`${config.studio.modes.find(m=>m.id===studio.mode)?.name||studio.mode} · ${studio.style.name} · ${studio.options.preserveProducts?'商品保真':'创意示意'}`:'已保存的历史方案 · 保留原有设计规则';
  $('result-title').textContent=state.plan?.shop.name||studio?.options.shopName||'设计预览';$('result-badge').textContent=complete?'已完成':pending?'创作中':state.status==='needs-input'?'需要补图':'待继续';
- visible('progress',!complete);const stage=complete?3:['generating','cropping','generation-failed','planned'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style'].includes(state.workflow?.stage)?1:state.plan?2:state.recognition?.sufficient?1:0;
+ visible('progress',true);$('progress').dataset.complete=String(complete);const stage=complete?3:['generating','cropping','generation-failed','planned'].includes(state.workflow?.stage)?2:['planning-content','designing','selecting-style'].includes(state.workflow?.stage)?1:state.plan?2:state.recognition?.sufficient?1:0;
  $('progress').dataset.running=String(pending);
  for(const n of document.querySelectorAll('[data-stage]')){n.hidden=Number(n.dataset.stage)>stage;const done=Number(n.dataset.stage)<stage,active=Number(n.dataset.stage)===stage;n.classList.toggle('active',active);n.classList.toggle('done',done);n.querySelector('.step-marker').textContent=done?'✓':'';n.querySelector('.step-state').textContent=done?'已完成':active?(pending?'进行中':'已暂停'):'待开始';if(active)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current');}
- $('progress-message').textContent=complete?'整店已完成，可以浏览并下载。':pending?(total?'图片正在陆续完成，可先浏览已完成部分。':'正在理解商品与设计整页…'):'已保存当前进度';$('asset-progress').textContent=total?`${filled} / ${total} 张已完成`:'';
+ $('progress-message').textContent=complete?'整店已完成，可以浏览并下载。':pending?(total?'图片正在陆续完成，可先浏览已完成部分。':'正在理解商品与设计整页…'):'已保存当前进度';$('asset-progress').textContent=total&&!complete?`${filled} / ${total} 张已完成`:'';
  $('generation-progress').max=total||1;$('generation-progress').value=filled;visible('generation-progress',total>0&&!complete);
  $('recovery').replaceChildren();$('recovery-note').textContent='';status('');lock(pending||!!state.activeLocalEdit);if(state.activeLocalEdit)$('result-badge').textContent='局部调整中';
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请在左侧生成新方案。';}
@@ -185,10 +227,10 @@ async function refresh(id){try{const state=await api('/api/runs/'+id);if(current
 async function restoreRun(id){
  if(busy||exporting||uploadPending)return;
  const token=++restoreToken;clearTimeout(poll);lock(true);
- try{const state=await api('/api/runs/'+id);if(token!==restoreToken)return;clearImages();categoryChosen=true;$('design-preferences').open=false;$('module-settings').open=false;const o=state.visualProfile?.studio?.options||config.studio.defaults;$('generation-mode').value=config.studio.modes.some(m=>m.id===state.generationMode)?state.generationMode:'general';$('shop-name').value=o.shopName||'';$('preserve-products').checked=!!o.preserveProducts;renderStyles(o.styleId);renderModules(o.modules);for(const input of state.inputs||[])selectedImages.push({...input,file:null,savedFile:input.file,url:`/runs/${state.id}/${input.file}`});renderInputs();previewKey='';show(state);}
+ try{const state=await api('/api/runs/'+id);if(token!==restoreToken)return;clearImages();categoryChosen=true;setDetailsOpen($('design-preferences'),false,false);setDetailsOpen($('module-settings'),false,false);const o=state.visualProfile?.studio?.options||config.studio.defaults;$('generation-mode').value=config.studio.modes.some(m=>m.id===state.generationMode)?state.generationMode:'general';$('shop-name').value=o.shopName||'';$('preserve-products').checked=!!o.preserveProducts;renderStyles(o.styleId);renderModules(o.modules);for(const input of state.inputs||[])selectedImages.push({...input,file:null,savedFile:input.file,url:`/runs/${state.id}/${input.file}`});renderInputs();previewKey='';show(state);}
  catch(e){if(token!==restoreToken)return;if(!e.status||e.status>=500){current={id};lock(true);status('连接暂时中断，正在重新连接；没有重发生成请求。',true);poll=setTimeout(()=>{if(token===restoreToken){busy=false;restoreRun(id);}},5000);}else{lock(false);status(e.message,true);}}
 }
-$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;window.studioEdits?.sync(null);previewKey='';categoryChosen=false;$('design-preferences').open=false;clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;$('module-settings').open=false;renderStyles();renderModules();for(const id of ['progress','run-info','preview-panel','download-actions'])visible(id,false);visible('empty-preview',true);$('empty-preview').dataset.loading='false';visible('empty-hint',true);closeRecent();$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
+$('new-project').onclick=()=>{if(!config||busy||exporting||uploadPending)return;++restoreToken;clearTimeout(poll);current=null;window.studioEdits?.sync(null);previewKey='';categoryChosen=false;setDetailsOpen($('design-preferences'),false,false);clearImages();storage.remove('store-planning-run');history.replaceState(null,'','/');$('generation-mode').value='general';$('shop-name').value='';$('preserve-products').checked=false;setDetailsOpen($('module-settings'),false,false);renderStyles();renderModules();for(const id of ['progress','preview-panel','download-actions'])visible(id,false);visible('empty-preview',true);$('empty-preview').dataset.loading='false';visible('empty-hint',true);closeRecent();$('result-title').textContent='设计预览';$('result-badge').textContent='等待创作';$('download-status').textContent='';status('');notice('form-error','');notice('upload-errors','');lock(false);$('screenshot').focus();};
 async function download(kind){if(busy||exporting||!current)return;$('resources-dialog').close();exporting=true;lock(false);$('download-status').textContent='正在准备下载…';try{const result=await api(`/api/runs/${current.id}/download/${kind}`,{method:'POST'});const link=el('a');link.href=result.url;link.download='';document.body.append(link);link.click();link.remove();$('download-status').textContent=kind==='shop.png'?'长图已开始下载。':'素材包已开始下载。解压后按模块说明使用。';}catch(e){$('download-status').textContent=e.message+(kind==='shop.png'?' 你仍可单独下载素材包。':'');}finally{exporting=false;lock(false);}}
 $('download-resources').onclick=()=>{if(!busy&&!exporting&&current)$('resources-dialog').showModal();};$('resources-close').onclick=()=>$('resources-dialog').close();
 $('download').onclick=()=>download('materials.zip');$('download-png').onclick=()=>download('shop.png');

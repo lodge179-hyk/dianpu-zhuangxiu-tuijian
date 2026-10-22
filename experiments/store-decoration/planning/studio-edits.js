@@ -8,7 +8,7 @@
   if(sending||current?.activeLocalEdit)return;
   const m=current?.plan?.modules.find(m=>m.id===id);if(!m||asset&&!m.props.assetIds.includes(asset))return;
   remember();moduleId=id;assetId=asset;draftKey=[current.id,id,asset||'all'].join(':');input.value=drafts.get(draftKey)||'';lastAttempt=null;renderKey='';
-  $('edit-module-picker').open=false;notice('edit-error','');render();
+  setDetailsOpen($('edit-module-picker'),false);notice('edit-error','');render();
   if(scroll){const section=$('frame').contentDocument?.getElementById(id);if(section)$('preview-canvas').scrollTo({top:section.offsetTop*Math.min(483,$('preview-canvas').clientWidth)/483,behavior:'smooth'});}
  }
  function selection(){try{$('frame').contentWindow.storefrontPreview?.setEditing({enabled:open,moduleId,assetId});}catch{}}
@@ -37,7 +37,7 @@
   }
   const ready=m&&selectedAssets().every(id=>current.filledAssets.includes(id));
   input.disabled=working||!ready;$('edit-send').disabled=working||!ready||!input.value.trim();
-  $('edit-context').textContent=!m?'点击预览中的模块，或从上方选择。':!ready?'选中的图片还未完成，完成后即可调整。':assetId?`正在调整第 ${m.props.assetIds.indexOf(assetId)+1} 张图片`:'正在调整整个模块';
+  $('edit-context').textContent=!m?'点击预览中的模块，或从上方选择。':!ready?'选中的图片还未完成，完成后即可调整。':'';
   input.placeholder=m?.props.assetIds.length?'例如：背景再浅一点，保留商品和文字':'例如：把标题改成「夏日新作」';
   const history=(current.localEdits||[]).filter(e=>e.moduleId===moduleId),key=JSON.stringify([moduleId,history,working]);
   if(key!==renderKey){

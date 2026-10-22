@@ -1,0 +1,52 @@
+require('./test-network-guard.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
+const {spawn}=require('child_process'),{once}=require('events'),{chromium}=require('playwright-core');
+const {makeFixture}=require('./local-edit-fixture.cjs');
+test('disclosures stay in flow, animate reversibly, expose keyboard and touch hints, and retain completed steps',async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-disclosure-')),id='11111111-2222-4333-8444-555555555555';
+ await makeFixture(path.join(root,id),id);
+ const child=spawn(process.execPath,['--require','./test-network-guard.cjs','server.cjs'],{cwd:__dirname,windowsHide:true,env:{...process.env,PLANNER_PORT:'0',PLANNER_OUTPUT_DIR:root},stdio:['ignore','pipe','pipe']});let browser;
+ try{
+  const address=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Server timeout')),10000);child.stdout.on('data',b=>{const m=b.toString().match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.once('error',reject);});
+  browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext({viewport:{width:1440,height:1050}}),page=await context.newPage(),errors=[];let mutations=0;
+  await page.route('**/*',r=>{if(r.request().method()!=='GET'){mutations++;return r.abort();}return r.request().url().startsWith(address+'/')?r.continue():r.abort();});
+  await page.route('**/api/runs',r=>r.fulfill({json:Array.from({length:18},(_,i)=>({id:i?'22222222-2222-4333-8444-'+String(i).padStart(12,'0'):id,name:i?'往期作品 '+i:'测试店铺',createdAt:'2026-10-22T02:00:00Z'}))}));
+  page.on('pageerror',e=>errors.push(e.message));await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#progress').dataset.complete==='true');
+  const proof=path.join(__dirname,'output','disclosure-proof');fs.mkdirSync(proof,{recursive:true});
+  const closed=async selector=>page.waitForFunction(s=>document.querySelector(s).classList.contains('hidden'),selector);
+  const settled=async selector=>page.waitForFunction(s=>document.querySelector(s).getAnimations().length===0,selector);
+  assert.equal(await page.locator('#progress li.done').count(),3);assert.equal(await page.locator('#run-info,#recommended-modules').count(),0);
+  assert.equal((await page.locator('.result-header').boundingBox()).height,1);
+  const before=(await page.locator('#upload-card').boundingBox()).y;
+  await page.locator('#recent-runs').click();await page.locator('#recent-options').waitFor({state:'visible'});await settled('#recent-options');
+  assert.ok((await page.locator('#upload-card').boundingBox()).y>before+25,'opening recent works pushes content down instead of covering it');
+  assert.equal(await page.locator('#recent-options').evaluate(n=>getComputedStyle(n).position),'static');
+  assert.equal(await page.locator('#recent-options').evaluate(n=>n.scrollTop),0,'opening a long history list keeps the selected first work visible');
+  await page.mouse.move(1380,100);await page.waitForFunction(()=>getComputedStyle(document.querySelector('#recent-runs .disclosure-chevron')).opacity==='0');
+  await page.locator('#recent-options').hover();await page.waitForFunction(()=>getComputedStyle(document.querySelector('#recent-runs .disclosure-chevron')).opacity==='1');
+  await page.locator('#recent-runs').focus();await page.keyboard.press('Escape');await closed('#recent-options');
+  assert.equal(await page.locator('#recent-runs').getAttribute('aria-expanded'),'false');
+  await page.keyboard.press('ArrowDown');await page.locator('#recent-options').waitFor({state:'visible'});await page.keyboard.press('Escape');await closed('#recent-options');
+  await page.locator('#upload-spec-trigger').click();await page.locator('#upload-spec').waitFor({state:'visible'});await settled('#upload-spec');
+  const spec=await page.locator('#upload-spec').boundingBox(),surface=await page.locator('#upload-surface').boundingBox(),clear=await page.locator('#clear-images').boundingBox();
+  assert.ok(surface.y>=spec.y+spec.height);assert.ok(clear.y>=surface.y+surface.height);assert.ok(clear.x>surface.x+surface.width*.7);
+  await page.locator('#upload-spec-trigger').click();await closed('#upload-spec');
+  await page.locator('#design-preferences > summary').click();await page.locator('#shop-name').waitFor({state:'visible'});await settled('#design-preferences > .disclosure-content');
+  assert.ok((await page.locator('#shop-name').boundingBox()).y<(await page.locator('#style-label').boundingBox()).y);
+  // Reverse a partially collapsed section. It must not end closed or leave its controls inert.
+  await page.locator('#design-preferences > summary').evaluate(n=>{n.click();setTimeout(()=>n.click(),60);});
+  await page.waitForFunction(()=>document.querySelector('#design-preferences').dataset.expanded==='true'&&!document.querySelector('#design-preferences > .disclosure-content').inert);
+  await settled('#design-preferences > .disclosure-content');await page.locator('#shop-name').fill('可继续输入');
+  await page.screenshot({path:path.join(proof,'desktop-settings.png'),fullPage:true});
+  await page.locator('#edit-toggle').click();await page.locator('#edit-module-picker > summary').click();await page.locator('#edit-module-options').waitFor({state:'visible'});await settled('#edit-module-picker > .disclosure-content');
+  assert.equal(await page.locator('#edit-module-options').evaluate(n=>getComputedStyle(n).position),'static');
+  const list=await page.locator('#edit-module-options').boundingBox(),form=await page.locator('#edit-form').boundingBox();assert.ok(form.y>=list.y+list.height);
+  await page.screenshot({path:path.join(proof,'desktop-local-edit.png'),fullPage:true});
+  await page.locator('#edit-module-options button').nth(1).click();await page.waitForFunction(()=>!document.querySelector('#edit-module-picker').open);assert.equal(await page.locator('#edit-instruction').isEnabled(),true);assert.equal(await page.locator('#edit-context').isVisible(),false);
+  await page.locator('#edit-close').click();await page.emulateMedia({reducedMotion:'reduce'});await page.locator('#module-settings > summary').click();assert.equal(await page.locator('#module-settings .disclosure-content').evaluate(n=>n.getAnimations().length),0);
+  const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),phone=await mobile.newPage();await phone.route('**/*',r=>r.request().url().startsWith(address+'/')&&r.request().method()==='GET'?r.continue():r.abort());
+  await phone.goto(address+'/?run='+id);await phone.locator('#recent-runs').tap();await phone.locator('#recent-options').waitFor({state:'visible'});await phone.waitForFunction(()=>getComputedStyle(document.querySelector('#recent-runs .disclosure-chevron')).opacity==='1');
+  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await phone.screenshot({path:path.join(proof,'mobile-settings.png'),fullPage:true});
+  assert.deepEqual(errors,[]);assert.equal(mutations,0,'no generation or saved-work changes');
+ }finally{if(browser)await browser.close();if(child.exitCode===null){child.kill();await once(child,'exit');}if(!path.resolve(root).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(root,{recursive:true,force:true});}
+});
