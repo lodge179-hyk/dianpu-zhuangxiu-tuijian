@@ -83,6 +83,10 @@ async function handle(req, res) {
       res.setHeader('Set-Cookie',`chengjing_credentials=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
       return json(res,200,credentials.status(token));
     }
+    if (req.method === 'POST' && pathname === '/api/credentials/reveal') {
+      const request = JSON.parse((await body(req, 2048)).toString('utf8'));
+      return json(res, 200, credentials.reveal(credentials.ensure(req, res), request.provider));
+    }
     if (pathname === '/api/credentials') {
       const token = credentials.ensure(req, res);
       if (req.method === 'GET') return json(res, 200, credentials.status(token));

@@ -127,6 +127,7 @@ async function shopPng(folder, state) {
     const page = await context.newPage();
     page.setDefaultTimeout(45000);
     await page.goto(pathToFileURL(path.join(folder, 'shop.html')).href, { waitUntil: 'load' });
+    await page.addStyleTag({content:require('./preview.cjs').componentCss});
     await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
     return await page.locator('#shop').screenshot({ type: 'png', animations: 'disabled', timeout: 45000 });
   } finally { await browser.close(); }

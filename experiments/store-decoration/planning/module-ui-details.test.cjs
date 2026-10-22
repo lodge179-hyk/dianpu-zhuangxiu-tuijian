@@ -32,6 +32,15 @@ test('static and exported component markup includes lower-right pagination and b
   const dotPosition=await page.locator('#hero .carousel-pagination').evaluate(p=>{const r=p.getBoundingClientRect(),m=p.parentElement.getBoundingClientRect();return {right:m.right-r.right,bottom:m.bottom-r.bottom};});assert.deepEqual(dotPosition,{right:30,bottom:30});
   assert.equal(await page.locator('.preview-carousel-controls,button').count(),0);
   assert.equal(await page.locator('.share').count(),8);assert.equal(await page.locator('.share svg circle').count(),0);assert.equal(await page.locator('.share svg path').count(),8);
+  const icon=await page.locator('.share svg').first().evaluate(n=>({width:n.getBoundingClientRect().width,stroke:getComputedStyle(n.querySelector('g')).stroke}));assert.equal(icon.width,24);assert.equal(icon.stroke,'rgb(255, 255, 255)');
   const proof=path.join(__dirname,'output/module-ui-details-proof');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'components.png'),fullPage:true});
+  // Reopening an older saved page must receive the same native overlay without changing its photos.
+  const backgrounds=await Promise.all(['#fff','#f0e9e1','#17251e'].map(async background=>'data:image/png;base64,'+(await sharp({create:{width:200,height:200,channels:3,background}}).png().toBuffer()).toString('base64')));
+  const comparison={id:'contrast',type:'showcase.three',content:{items:backgrounds.map(image=>({image,title:'商品预览',price:'99',currency:'¥'}))},options:{}};
+  const oldHtml=renderPage({width:346,modules:[comparison]}).html.replace(require('./preview.cjs').componentCss,'');
+  await page.setContent(require('./preview.cjs').enhancePreview(oldHtml,{id:'offline',plan:{assets:[]}}));await page.evaluate(()=>window.experimentReady);
+  const icons=await page.locator('.share svg').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().width));assert(icons.every(w=>w>17));
+  assert.deepEqual(await page.locator('img.photo').evaluateAll(ns=>ns.map(n=>n.src)),backgrounds);
+  await page.locator('#shop').screenshot({path:path.join(proof,'scaled-share-contrast.png')});
  }finally{await browser.close();}
 });

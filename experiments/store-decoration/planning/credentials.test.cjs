@@ -59,7 +59,12 @@ test('HTTP clients must configure their own keys; save, clear, reload and origin
  assert.equal((await request('ark','invalid-test-key')).status,400);
  assert.equal((await request('ark',good,'POST',{Origin:'https://another.example'})).status,403);
  assert.equal((await request('ark',good,'POST',{'Sec-Fetch-Site':'cross-site'})).status,403);
+ const reveal=(headers={})=>fetch(url+'/api/credentials/reveal',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({provider:'ark'})});
+ assert.equal((await reveal()).status,400);
+ assert.equal((await reveal({cookie,Origin:'https://another.example'})).status,403);
+ const own=await reveal({cookie});assert.equal(own.headers.get('cache-control'),'no-store');assert.equal((await own.json()).key,other);
  assert.equal((await request('ark',null,'DELETE')).status,200);
+ assert.equal((await reveal({cookie})).status,400);
  const state=await (await fetch(url+'/api/credentials',{headers:{cookie}})).json();assert.equal(state.bailian.configured,true);assert.equal(state.ark.configured,false);
 });
 test('explicit local setup connects a launched browser once without exposing keys to ordinary visitors',async t=>{
@@ -89,12 +94,17 @@ test('desktop and mobile key UI handles failure, automatic save, refresh, replac
  assert(await page.locator('#plan').isDisabled());await page.locator('#credentials-open').click();
  await page.locator('#key-bailian').fill('invalid-test-key');await page.locator('#key-check-bailian').click();await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('未通过'));
  await page.locator('#key-bailian').fill(good);await page.locator('#key-bailian').press('Enter');await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('已自动保存'));
- assert.equal(await page.locator('#key-bailian').inputValue(),'');await page.locator('#key-ark').fill(other);await page.locator('#key-reveal-ark').click();assert.equal(await page.locator('#key-ark').getAttribute('type'),'text');await page.locator('#key-check-ark').click();await page.waitForFunction(()=>document.querySelector('#key-status-ark').textContent.includes('已自动保存'));
- assert.equal(await page.locator('#key-ark').getAttribute('type'),'password');await page.locator('#credentials-close').click();assert.equal(await page.locator('#plan').isDisabled(),false);
+ assert.equal(await page.locator('#key-bailian').inputValue(),'••••••••••••3456');assert.equal(await page.locator('#key-bailian').evaluate(n=>n.readOnly),true);await page.locator('#key-ark').fill(other);await page.locator('#key-reveal-ark').click();assert.equal(await page.locator('#key-ark').getAttribute('type'),'text');await page.locator('#key-check-ark').click();await page.waitForFunction(()=>document.querySelector('#key-status-ark').textContent.includes('已自动保存'));
+ assert.equal(await page.locator('#key-ark').inputValue(),'••••••••••••7654');await page.locator('#credentials-close').click();assert.equal(await page.locator('#plan').isDisabled(),false);
  await page.reload();await page.waitForFunction(()=>document.querySelector('#credentials-open').dataset.connected==='true');await page.locator('#credentials-open').click();await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('已自动保存'));
+ assert.equal(await page.locator('#key-bailian').inputValue(),'••••••••••••3456');
+ await page.locator('#key-reveal-bailian').click();await page.waitForFunction(()=>document.querySelector('#key-reveal-bailian').textContent==='隐藏');assert.equal(await page.locator('#key-bailian').inputValue(),good);
+ await page.locator('#credentials-close').click();await page.locator('#credentials-open').click();await page.waitForFunction(()=>document.querySelector('#key-bailian').readOnly);assert.equal(await page.locator('#key-bailian').inputValue(),'••••••••••••3456');
+ await page.locator('#key-check-bailian').click();await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('已自动保存'));
+ await page.locator('#key-change-bailian').click();await page.locator('#key-bailian').fill('draft-replacement');await page.locator('#key-change-bailian').click();assert.equal(await page.locator('#key-bailian').inputValue(),'••••••••••••3456');
  const proof=path.join(__dirname,'output/credentials-proof');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'desktop.png')});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(proof,'mobile.png')});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- await page.locator('#key-bailian').fill('invalid-replacement');await page.locator('#key-check-bailian').click();await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('仍保留'));
+ await page.locator('#key-change-bailian').click();await page.locator('#key-bailian').fill('invalid-replacement');await page.locator('#key-check-bailian').click();await page.waitForFunction(()=>document.querySelector('#key-status-bailian').textContent.includes('仍保留'));
  await page.locator('#key-clear-ark').click();await page.waitForFunction(()=>document.querySelector('#key-status-ark').textContent==='尚未连接');await page.keyboard.press('Escape');assert(await page.locator('#plan').isDisabled());
  const second=await browser.newContext(),guest=await second.newPage();await guest.goto(url);await guest.waitForFunction(()=>document.querySelectorAll('[name=module]').length===6);assert(await guest.locator('#plan').isDisabled());await second.close();assert.deepEqual(errors,[]);
 });

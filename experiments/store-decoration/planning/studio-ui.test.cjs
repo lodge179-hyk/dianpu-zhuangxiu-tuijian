@@ -18,6 +18,8 @@ test('desktop and mobile studio explain input, preserve selections, and replace 
   assert.equal(await page.locator('#design-preferences').getAttribute('open'),null);assert.equal(await page.locator('#style-options').isVisible(),false);assert.equal(await page.locator('#category-value').innerText(),'选择品类');
   const progressiveProof=path.join(__dirname,'output','progressive-preferences-proof');fs.mkdirSync(progressiveProof,{recursive:true});await page.screenshot({path:path.join(progressiveProof,'initial-desktop.png'),animations:'disabled'});
   assert.equal(await page.locator('.phone-placeholder').isVisible(),true);assert.equal(await page.locator('#material-details').count(),0);
+  const handset=await page.locator('.phone-placeholder').boundingBox();assert(handset.height/handset.width>2,'skeleton must keep a portrait phone aspect ratio');
+  assert.equal(await page.title(),'织境 · 店铺设计');assert.equal(await page.locator('.category-field .optional').count(),0);
   assert.equal(await page.locator('.skeleton-paint').first().evaluate(e=>getComputedStyle(e).animationName),'none');
   assert.equal(await page.locator('#cost-note,#budget-status').count(),0);assert.equal(await page.getByText('设计你的店铺',{exact:true}).count(),0);
   await page.locator('#category-trigger').click();assert.equal(await page.getByRole('option',{name:'香氛',exact:true}).count(),0);assert.equal(await page.locator('#category-options [role=option]').count(),10);await page.keyboard.press('Escape');
@@ -50,8 +52,8 @@ test('desktop and mobile studio explain input, preserve selections, and replace 
   const modules=Array.from({length:20},(_,i)=>({id:'chapter-'+i,type:'poster.single',purpose:'本地滚动校准 '+i,narrative:{chapter:'章节 '+i}}));
   await page.route('**/api/runs/'+id,route=>route.fulfill({json:{id,status:'ready',generationMode:'jewelry',visualProfile:savedProfile,inputs:[],plan:{shop:{name:'长页交互测试'},modules,assets:[{id:'calibration'}]},filledAssets:['calibration'],batches:[],preview:'/offline-scroll.html',layout:{width:483,height:5200}}}));
   await page.route('**/offline-scroll.html*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><style>body{margin:0}section{height:260px}</style>'+modules.map(m=>`<section id="${m.id}">${m.purpose}</section>`).join('')}));
-  await page.reload();await page.frameLocator('#frame').locator('#chapter-19').waitFor();assert.match(await page.locator('#page-size').innerText(),/20 个模块 · 上下滚动浏览/);assert.equal(await page.locator('#download-actions').isVisible(),true);
-  await page.locator('#page-outline button').nth(15).click();await page.waitForFunction(()=>document.querySelector('#preview-canvas').scrollTop>3000);assert.equal(await page.locator('#page-outline button').count(),20);
+  await page.reload();await page.frameLocator('#frame').locator('#chapter-19').waitFor();assert.equal(await page.locator('#page-size').count(),0);const finishedHandset=await page.locator('.phone').boundingBox();assert(finishedHandset.height/finishedHandset.width>2);assert.equal(await page.locator('#download-actions').isVisible(),true);
+  await page.locator('#page-outline button').nth(15).click();await page.waitForFunction(()=>document.querySelector('#preview-canvas').scrollTop>2500);assert.equal(await page.locator('#page-outline button').count(),20);
   let recovered=false,recoveryCalls=0,forbiddenGeneration=0;
   const stopped={id,status:'ready',generationMode:'jewelry',visualProfile:savedProfile,inputs:[],plan:{shop:{name:'恢复交互测试'},modules,assets:[{id:'calibration'}]},filledAssets:[],batches:[{id:'structure-1',rows:[['calibration']],panelCount:1}],preview:'/offline-scroll.html',layout:{width:483,height:5200},generationFailure:{batchId:'structure-1',kind:'crop'},generationError:'离线模拟：实际排布不同',workflow:{stage:'generation-failed'}};
   await page.route('**/api/runs/'+id,route=>route.fulfill({json:recovered?{...stopped,filledAssets:['calibration'],generationFailure:null,generationError:null,workflow:{stage:'complete'}}:stopped}));

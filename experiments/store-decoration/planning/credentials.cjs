@@ -62,7 +62,13 @@ function createVault(directory) {
   }
   function status(token) {
     const data = read(token);
-    return Object.fromEntries(Object.keys(providers).map(id => [id, { configured: !!data[id]?.key, checkedAt: data[id]?.checkedAt || null }]));
+    return Object.fromEntries(Object.keys(providers).map(id => [id, { configured: !!data[id]?.key, checkedAt: data[id]?.checkedAt || null, maskedKey: data[id]?.key ? '••••••••••••' + data[id].key.slice(-4) : '' }]));
+  }
+  function reveal(token, provider) {
+    if (!Object.hasOwn(providers, provider)) throw Error('不支持的服务。');
+    const key = read(token)[provider]?.key;
+    if (!key) throw Error('尚未保存密钥，请先连接。');
+    return { key };
   }
   function envFor(req) {
     const data = read(tokenFor(req));
@@ -85,6 +91,6 @@ function createVault(directory) {
     if (pending.has(token)) throw Error('正在检测连接，请稍候。');
     const saved = read(token); delete saved[provider]; write(token, saved); return status(token);
   }
-  return { ensure, status, envFor, checkAndSave, remove };
+  return { ensure, status, envFor, checkAndSave, remove, reveal };
 }
 module.exports = { createVault, checkConnection, validKey, providers };
