@@ -20,10 +20,13 @@
     section.setAttribute('aria-roledescription','轮播图');section.tabIndex=0;
     section.classList.add('preview-carousel');
     const c={section,slides,index:0,visible:true,finish:null};
+    const pagination=section.querySelector('.carousel-pagination'),dots=[...section.querySelectorAll('[data-carousel-dot]')];
     const show=(index,animate=true)=>{
       c.finish?.();
       const next=(index+slides.length)%slides.length,previous=c.index,direction=index>=previous?1:-1;
       c.index=next;
+      dots.forEach((dot,i)=>dot.classList.toggle('is-active',i===next));
+      pagination?.setAttribute('aria-label',`第${next+1}张，共${slides.length}张`);
       const settle=()=>slides.forEach((s,i)=>{s.holder.hidden=i!==next;s.holder.setAttribute('aria-hidden',String(i!==next));});
       settle();
       if(!animate||staticView||reduced.matches||next===previous)return;

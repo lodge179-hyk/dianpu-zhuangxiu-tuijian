@@ -21,6 +21,8 @@ test('preview shows pending shimmer, fills images in place, supports carousel an
   assert.equal(await page.locator('.preview-skeleton').first().evaluate(e=>getComputedStyle(e).animationName),'preview-shimmer');
   assert.equal(await page.locator('#hero').evaluate(e=>e.getBoundingClientRect().height),160.984375);
   assert.equal(await page.locator('.preview-carousel-controls,.slide-dot').count(),0);
+  assert.equal(await page.locator('#hero .carousel-dot').count(),3);
+  assert.equal(await page.locator('#hero .carousel-dot.is-active').getAttribute('data-carousel-dot'),'0');
   await page.evaluate(async()=>{
    window.originalHero=document.querySelector('#hero');
    await storefrontPreview.update({id:'preview-test',active:true,filledAssets:['one','two'],versions:{one:1,two:1}});
@@ -29,6 +31,8 @@ test('preview shows pending shimmer, fills images in place, supports carousel an
   assert.equal(await page.evaluate(()=>window.originalHero===document.querySelector('#hero')),true);
   await page.locator('#hero').focus();await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('[data-asset-id=two]').isVisible(),true);
+  assert.equal(await page.locator('#hero .carousel-dot.is-active').getAttribute('data-carousel-dot'),'1');
+  assert.equal(await page.locator('#hero .carousel-pagination').getAttribute('aria-label'),'第2张，共3张');
   await page.locator('#hero').focus();await page.keyboard.press('ArrowLeft');
   assert.equal(await page.locator('[data-asset-id=one]').isVisible(),true);
   await page.evaluate(()=>storefrontPreview.update({id:'preview-test',active:false,failed:true,filledAssets:['one','two'],versions:{one:1,two:1}}));

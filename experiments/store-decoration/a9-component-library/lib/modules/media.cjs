@@ -32,4 +32,8 @@ for(let i=0;i<images.length;i++){
 }
 if(m.type==='poster.single')height=images.length*(slots[0].rect[3]+1);
 if(m.type==='navigation.five'&&images.length<=5){const firstRow=s.nodes.filter(n=>/DecorateNav_(image|label)\.[1-5]$/.test(n.name));height=Math.max(...firstRow.map(n=>n.rect[1]+n.rect[3]))+16;}
+if(isCarousel&&images.length>1){
+ const width=images.length*8+(images.length-1)*6;
+ html+=`<div class="carousel-pagination" ${c.attrs(m.id+'.pagination','fixed-overlay',[s.width-30-width,height-38,width,8])} role="img" aria-label="第1张，共${images.length}张">${images.map((_,i)=>`<span data-carousel-dot="${i}" class="carousel-dot${i?'':' is-active'}" aria-hidden="true"></span>`).join('')}</div>`;
+}
 return{html,height};};
