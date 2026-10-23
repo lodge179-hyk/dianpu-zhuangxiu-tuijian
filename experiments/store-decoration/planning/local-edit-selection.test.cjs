@@ -20,13 +20,13 @@ test('local selection keeps object, scope, drafts and return position coherent o
    assert.equal(await page.locator('#edit-module-picker').getAttribute('data-expanded'),'true');
    if(width<800)assert.doesNotMatch(await page.locator('#edit-context').innerText(),/点击.*预览/);
    assert.equal(await page.locator('#edit-module-options img').count(),2,'image modules have recognizable thumbnails');
-   await page.getByRole('button',{name:'02 主题轮播',exact:true}).click();
+   await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();
    assert.match(await page.locator('#edit-scope-description').innerText(),/整个模块.*2 张/);
    assert.equal(await page.locator('#edit-selection-preview img').count(),2);
    await page.locator('#edit-instruction').fill('整个模块的草稿');
    await page.getByRole('button',{name:'只调整第 2 张',exact:true}).click();
    assert.equal(await page.locator('#edit-instruction').inputValue(),'','a broader draft must not silently follow a narrower scope');
-   assert.match(await page.locator('#edit-selection-title').innerText(),/主题轮播 · 第 2 张/);
+   assert.match(await page.locator('#edit-selection-title').innerText(),/小图轮播 · 第 2 张/);
    assert.equal(await page.locator('#edit-selection-preview img').count(),1);
    assert.match(await page.locator('#edit-selection-preview img').getAttribute('src'),/second\.png/);
    await page.locator('#edit-instruction').fill('只改第二张的草稿');
@@ -48,14 +48,14 @@ test('local selection keeps object, scope, drafts and return position coherent o
    await page.setViewportSize({width:width>800?390:1024,height:844});
    assert.match(await page.locator('#edit-selection-title').innerText(),/第 2 张/);assert.equal(await page.locator('#edit-instruction').inputValue(),'只改第二张的草稿');
    await page.setViewportSize({width,height:844});
-   await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'04 文字介绍',exact:true}).click();
+   await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'04 多行公告',exact:true}).click();
    assert.equal(await page.locator('#edit-selection-preview').innerText(),'原来的文字介绍');
    assert.match(await page.locator('#edit-scope-description').innerText(),/文字，不生成图片/);
    assert.equal(await page.locator('#edit-targets button').count(),0);
    await page.locator('#edit-close').click();const textBox=await page.frameLocator('#frame').locator('#copy').boundingBox();assert(textBox.y<844-80&&textBox.y+textBox.height>0);
    // A partial module cannot imply that an unavailable image is ready to edit.
    await page.route('**/api/runs/'+id,r=>r.fulfill({json:{...fixture.state,filledAssets:['first','third']}}));
-   await page.reload();await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 主题轮播',exact:true}).click();
+   await page.reload();await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();
    assert(await page.locator('#edit-instruction').isDisabled());assert.match(await page.locator('#edit-context').innerText(),/未完成/);
    await page.getByRole('button',{name:'只调整第 1 张',exact:true}).click();assert(await page.locator('#edit-instruction').isEnabled());
    await context.close();

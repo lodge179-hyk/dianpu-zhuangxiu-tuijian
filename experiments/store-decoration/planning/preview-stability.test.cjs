@@ -26,12 +26,11 @@ test('editing leaves desktop phone geometry fixed and restores mobile reading po
   for(const [width,height]of [[1440,1000],[1280,860],[1024,768],[801,700],[390,844],[320,640],[800,1024]]){
    const mobile=width<=800,context=await browser.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile}),page=await context.newPage();page.setDefaultTimeout(10000);
    page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>{if(r.request().method()!=='GET'){writes++;return r.abort();}return r.request().url().startsWith(address+'/')?r.continue():r.abort();});
-   await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#preview-stage').offsetHeight>1000);
+   await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#preview-stage').offsetHeight>document.querySelector('#preview-canvas').clientHeight+100);
    // Keep a previous selection, then browse elsewhere. Reopening the editor
    // must not mistake the remembered object for a new navigation request.
-   await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 主题轮播',exact:true}).click();await page.getByRole('button',{name:'只调整第 2 张',exact:true}).click();await page.locator('#edit-close').click();
-   if(mobile)await page.evaluate(()=>window.scrollTo({top:1100,behavior:'instant'}));
-   else await page.locator('#preview-canvas').evaluate(n=>n.scrollTo({top:310,behavior:'instant'}));
+   await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();await page.getByRole('button',{name:'只调整第 2 张',exact:true}).click();await page.locator('#edit-close').click();
+   await page.locator('#preview-canvas').evaluate(n=>n.scrollTo({top:310,behavior:'instant'}));
    await page.locator('#edit-toggle').scrollIntoViewIfNeeded();const before=(await sample(page)).at(-1);
    for(let pass=0;pass<2;pass++){
     await page.locator('#edit-toggle').click();const entered=await sample(page);
@@ -41,20 +40,20 @@ test('editing leaves desktop phone geometry fixed and restores mobile reading po
     }else assert.equal(entered.at(-1).pageY,0,'mobile opens its adjustment page directly');
     await page.locator('#edit-instruction').fill('保留当前浏览位置的草稿');
     await page.locator('#edit-close').click();const returned=await sample(page);
-    same(before,returned,mobile?['width','pageY']:['x','y','width','height','scroll'],`${width} return`);
+    same(before,returned,mobile?['width','height','scroll','pageY']:['x','y','width','height','scroll'],`${width} return`);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    }
    measures.push({width,height,before,after:(await sample(page)).at(-1)});
    // A different selected object returns directly to that object, not through
    // an animated trip from the top or the former browsing position.
-   await page.locator('#edit-toggle').click();await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'08 文字介绍',exact:true}).click();
+   await page.locator('#edit-toggle').click();await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'08 多行公告',exact:true}).click();
    await page.locator('#edit-close').click();const targetFrames=await sample(page);
    same(targetFrames[0],targetFrames,mobile?['pageY']:['x','y','width','height','scroll'],'new target settles before painting');
-   const box=await page.frameLocator('#frame').locator('#copy').boundingBox();assert(box.y<height-65&&box.y+box.height>0,'newly selected text is visible');
+   const box=await page.frameLocator('#frame').locator('#copy').boundingBox();assert(box.y<height-65&&box.y+box.height>0,'newly selected text is visible: '+JSON.stringify({width,height,box}));
    if(width===1280||width===390){await page.locator('#edit-toggle').click();await page.screenshot({path:path.join(proof,`editing-${width}.png`),fullPage:true});await page.locator('#edit-close').click();}
    if(mobile&&width===390){
-    await page.evaluate(()=>window.scrollTo({top:1100,behavior:'instant'}));
-    const readingPoint=()=>page.evaluate(()=>{const stage=document.querySelector('#preview-stage'),scale=stage.clientWidth/483;return (document.querySelector('.flow-nav').offsetHeight+16-stage.getBoundingClientRect().top)/scale;});
+    await page.locator('#preview-canvas').evaluate(n=>n.scrollTo({top:1100,behavior:'instant'}));
+    const readingPoint=()=>page.evaluate(()=>{const stage=document.querySelector('#preview-stage'),scale=stage.clientWidth/483;return document.querySelector('#preview-canvas').scrollTop/scale;});
     const nativeBefore=await readingPoint();await page.locator('#edit-toggle').click();await page.setViewportSize({width:768,height:600});await page.locator('#edit-close').click();await sample(page);
     assert(Math.abs(await readingPoint()-nativeBefore)<2,'orientation change restores the same content coordinate at the new scale');
    }
