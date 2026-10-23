@@ -72,6 +72,21 @@ test('open dividers and small decorative rectangles do not authorize guessed pan
  }
 });
 
+test('overlap diagnostics identify every conflicting asset and part across boxes and region IDs',()=>{
+ const sheet={width:1000,height:1000,regions:[{id:1,rect:{left:20,top:20,width:400,height:400}},{id:2,rect:{left:500,top:20,width:400,height:400}}]};
+ const value={complete:true,assets:[{assetId:'a',regionIds:[1]},{assetId:'b',boxes:[{left:20,top:20,right:420,bottom:420},{left:500,top:20,right:900,bottom:420}]},{assetId:'c',regionIds:[2]}]};
+ const before=structuredClone(value);
+ assert.throws(()=>locateAssets(value,sheet,['a','b','c']),error=>{
+  assert.equal(error.code,'SHEET_LOCALIZATION_OVERLAP');
+  assert.deepEqual(error.conflicts,[
+   {assets:[{assetId:'a',partIndex:0},{assetId:'b',partIndex:0}],overlapBox:{left:20,top:20,right:420,bottom:420}},
+   {assets:[{assetId:'b',partIndex:1},{assetId:'c',partIndex:0}],overlapBox:{left:500,top:20,right:900,bottom:420}},
+  ]);
+  return true;
+ });
+ assert.deepEqual(value,before,'conflicts do not authorize moving or reassigning boxes');
+});
+
 test('AI bounds locate artwork without complete pixel hints and reject overlap, missing or invalid bounds',async()=>{
  const bytes=await sharp(Buffer.from('<svg width="640" height="700" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="700" fill="white"/><rect x="10" y="10" width="620" height="310" fill="#ff00ff"/><rect x="20" y="20" width="600" height="290" fill="#225577"/><rect x="20" y="340" width="620" height="360" fill="#996633"/></svg>')).png().toBuffer();
  const sheet=await inspectSheet(bytes,{optionalHints:true});assert.equal(sheet.regions.length,1,'pixel hints miss the open lower frame');

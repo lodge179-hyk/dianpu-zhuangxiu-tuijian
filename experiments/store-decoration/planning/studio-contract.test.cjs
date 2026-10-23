@@ -93,6 +93,54 @@ for(const scenario of ['partial','partial-missing','assisted-refusal','assisted-
  }
  assert.equal(recoveries,calls);
 });
+for(const outcome of ['success','overlap','transport'])test(`overlapping assignments are re-read once without copying the failed mapping (${outcome})`,async t=>{
+ const {plan}=finished();plan.studio.version=3;plan.studio.minPageHeight=4800;
+ const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'overlap',rows:ids.map(id=>[id])};
+ plan.batches=[batch,...studioBatches(plan.assets.filter(a=>!ids.includes(a.id)),aspectRatios,5).map((b,i)=>({...b,id:'rest-'+i}))];
+ const target=plan.assets.find(a=>a.id===ids[0]);target.subject='面条油光细节';target.prompt='右侧上方小图。COMPOSITION_ONLY_MARKER';target.layoutBrief='完整组合模块，右侧还有其他图片。COMPOSITION_ONLY_MARKER';
+ const bytes=await sharp(Buffer.from('<svg width="640" height="780" xmlns="http://www.w3.org/2000/svg"><rect width="640" height="780" fill="#ff00ff"/><rect x="20" y="20" width="600" height="400" fill="#223344"/><rect x="20" y="440" width="600" height="320" fill="#446655"/></svg>')).png().toBuffer();
+ const {recoverByMeaning,inspectSheet}=require('./sheet-recovery.cjs'),sheet=await inspectSheet(bytes,{optionalHints:true});
+ assert.equal(sheet.regions.length,2);
+ const boxes=[[20,20,620,420],[20,440,620,760]].map(([left,top,right,bottom])=>({left:left/640*1000,top:top/780*1000,right:right/640*1000,bottom:bottom/780*1000}));
+ const good={complete:true,assets:ids.map((id,i)=>({assetId:id,boxes:[boxes[i]],protectedBox:{left:400,top:300,right:600,bottom:950}}))};
+ const bad=structuredClone(good);bad.assets[1].boxes=[boxes[0]];
+ const mixed=structuredClone(bad);delete mixed.assets[0].boxes;mixed.assets[0].regionIds=[1];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'overlap-recovery-')),prior=process.env.DASHSCOPE_API_KEY;
+ process.env.DASHSCOPE_API_KEY='offline-test-placeholder';
+ t.after(()=>{if(prior===undefined)delete process.env.DASHSCOPE_API_KEY;else process.env.DASHSCOPE_API_KEY=prior;if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});});
+ fs.mkdirSync(path.join(dir,'assets'));const existing=path.join(dir,'assets',ids[0]+'.png');fs.writeFileSync(existing,'keep-existing');
+ let calls=0;
+ const execute=()=>recoverByMeaning(bytes,plan,batch,dir,{fetcher:async(url,options)=>{
+  calls++;assert.ok(calls<=2,'one correction, no image generation or retry loop');
+  const request=JSON.parse(options.body),content=request.input.messages[1].content,input=JSON.parse(content[0].text);
+  assert.doesNotMatch(request.model,/image/);assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing');
+  assert.equal(input.expected[0].subject,target.subject);assert.equal(input.expected[0].picture,undefined);assert.equal(input.expected[0].layout,undefined);
+  assert.doesNotMatch(options.body,/COMPOSITION_ONLY_MARKER/,'module placement must not bias saved-sheet matching');
+  if(calls===2){
+   assert.equal(input.localizationMode,'region-assisted');assert.equal(input.regions.length,2,'keep the reliable measured bounds');
+   assert.equal(input.correction.previous,undefined);assert.equal(input.correction.freshAssignment,true);
+   assert.equal(input.correction.code,'SHEET_LOCALIZATION_OVERLAP');
+   assert.deepEqual(input.correction.conflicts[0].assets.map(a=>a.assetId),ids);
+   assert.equal(content.filter(c=>c.image).length,2,'do not show wrongly assigned crops or candidate thumbnails');
+   assert.match(input.correction.instruction,/不是新的裁剪建议/);
+   if(outcome==='transport')throw Error('offline transport failure');
+  }
+  const response=calls===1?mixed:outcome==='success'?good:bad;
+  return {ok:true,status:200,json:async()=>({output:{choices:[{message:{content:[{text:JSON.stringify(response)}]},finish_reason:'stop'}]}})};
+ }});
+ if(outcome==='success'){
+  const report=await execute();assert.equal(report.crops.length,2);assert.equal(report.newGenerationCalls,0);
+  const pixels=await sharp(existing).removeAlpha().raw().toBuffer();assert.deepEqual([...pixels.subarray(0,3)],[34,51,68]);
+  await recoverByMeaning(bytes,plan,batch,dir,{fetcher:async()=>{throw Error('A successful saved mapping must be reused');}});
+ }else{
+  await assert.rejects(execute(),outcome==='transport'?/未完整取得/:/重叠/);
+  assert.equal(fs.readFileSync(existing,'utf8'),'keep-existing');
+  assert.equal(fs.existsSync(path.join(dir,'assets',ids[1]+'.png')),false);
+  assert.equal(fs.existsSync(path.join(dir,'overlap-region-assignment.json')),false);
+ }
+ assert.equal(calls,2);
+});
+
 for(const corrected of [true,false,'review'])test(`crop correction rechecks outer bounds with visible evidence and never shrinks protection to hide bad localization (${corrected})`,async t=>{
  const {plan}=finished();plan.studio.version=3;plan.studio.minPageHeight=4800;
  const ids=plan.assets.filter(a=>a.aspect==='1:1').slice(0,2).map(a=>a.id),batch={id:'outer-bounds',rows:ids.map(id=>[id])};

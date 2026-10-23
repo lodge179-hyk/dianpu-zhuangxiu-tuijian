@@ -2,7 +2,7 @@
 // pixels must not move them toward a stronger neighboring border or divider.
 function locateAssets(value,sheet,ids){
  if(value?.complete!==true||!Array.isArray(value.assets))throw Error('视觉识别尚未确认完整素材'+(typeof value?.reason==='string'?'：'+value.reason.slice(0,180):'，已保留总图。'));
- const assets=new Set(),regions=[],hints=new Map(sheet.regions.map(r=>[r.id,r]));
+ const assets=new Set(),regions=[],owners=[],hints=new Map(sheet.regions.map(r=>[r.id,r]));
  // Coordinates have one explicit frame of reference. Legacy saved responses
  // use normalized coordinates; never clamp or infer a scale from invalid boxes.
  const scale=value.coordinateSpace||'normalized-1000';
@@ -20,13 +20,18 @@ function locateAssets(value,sheet,ids){
    if(Math.min(right-left,bottom-top)<24)throw Error('视觉定位区域过小，未裁剪。');
    return {left,top,width:right-left,height:bottom-top};
   }):item.regionIds.map(id=>{if(!hints.has(id))throw Error('恢复引用了不存在的辅助区域。');return hints.get(id).rect;});
-  return {assetId:item.assetId,regionIds:rects.map(rect=>{const id=regions.length+1;regions.push({id,rect});return id;})};
+  return {assetId:item.assetId,regionIds:rects.map((rect,partIndex)=>{const id=regions.length+1;regions.push({id,rect});owners.push({assetId:item.assetId,partIndex});return id;})};
  });
  if(assets.size!==ids.length)throw Error('视觉定位遗漏素材，未写入不完整批次。');
+ const conflicts=[];
  for(let i=0;i<regions.length;i++)for(let j=0;j<i;j++){
   const a=regions[i].rect,b=regions[j].rect,w=Math.min(a.left+a.width,b.left+b.width)-Math.max(a.left,b.left),h=Math.min(a.top+a.height,b.top+b.height)-Math.max(a.top,b.top);
-  if(w>0&&h>0)throw Error('视觉定位区域重叠，未重复裁取同一画面。');
+  if(w>0&&h>0){
+   const left=Math.max(a.left,b.left),top=Math.max(a.top,b.top);
+   conflicts.push({assets:[owners[j],owners[i]],overlapBox:{left:left/sheet.width*1000,top:top/sheet.height*1000,right:(left+w)/sheet.width*1000,bottom:(top+h)/sheet.height*1000}});
+  }
  }
+ if(conflicts.length)throw Object.assign(Error('视觉定位区域重叠，未重复裁取同一画面。'),{code:'SHEET_LOCALIZATION_OVERLAP',conflicts});
  return {value:{complete:true,assets:assignments},regions};
 }
 module.exports={locateAssets};
