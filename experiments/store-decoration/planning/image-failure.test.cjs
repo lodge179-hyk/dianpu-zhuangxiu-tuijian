@@ -21,7 +21,7 @@ test('provider failures choose appropriate recovery without guessing the rejecte
 test('persisted content rejection blocks repeat and regenerate; completed images and attempts remain intact',async t=>{
  const r=await failed(t,{status:'failed',httpStatus:400,code:'OutputImageSensitiveContentDetected.PolicyViolation'}),before=fs.readFileSync(path.join(r.folder,'assets/first.png'));let calls=0;
  assert.equal(recoveryInfo(r.folder,r.state).category,'policy');
- for(const regenerate of [false,true])await assert.rejects(require('./product-workflow.cjs').generateRemaining(r,r.save,{regenerate,acknowledgeUncertain:true,fetcher:()=>{calls++;throw Error('must not call');}}),/内容审核/);
+ for(const regenerate of [false,true])await assert.rejects(require('./product-workflow.cjs').generateRemaining(r,r.save,{regenerate,acknowledgeUncertain:true,fetcher:()=>{calls++;throw Error('must not call');}}),/版权限制/);
  assert.equal(calls,0);assert.equal(r.state.generationAttempts.retry,1);assert.deepEqual(fs.readFileSync(path.join(r.folder,'assets/first.png')),before);
 });
 test('uncertain requests need explicit acknowledgement; saved results take priority and require no new image request',async t=>{

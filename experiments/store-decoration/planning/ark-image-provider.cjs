@@ -76,7 +76,8 @@ async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch, re
   body.prompt=require('./signboard-presentation.cjs').withSignboardGuidance(body.prompt,plan,batch);
   body.prompt=require('./carousel-presentation.cjs').withCarouselGuidance(body.prompt,plan,batch);
   // Reserve synchronously with the call audit before any network request.
-  // Uncertain/failed requests remain reserved; no optimistic refund or auto retry.
+  // Preserve each request estimate; the budget reader excludes confirmed review
+  // rejections and keeps uncertain outcomes separate from completed requests.
   if(fs.existsSync(path.join(folder,`${stage}-call.json`)))throw Error('此图片请求已有记录，请继续恢复已有结果，不能覆盖计费记录。');
   const allocation=require('./image-budget.cjs').allocateRequest(folder,plan,batch,images.length,remainingBatches);
   body.size=allocation.size;

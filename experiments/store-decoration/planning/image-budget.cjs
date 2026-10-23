@@ -1,9 +1,9 @@
 const fs = require('fs');
 const path = require('path');
-// Public list price checked 2026-10-20, no free quota/discount assumed.
+// Public list price checked 2026-10-23, no free quota/discount assumed.
 // https://docs.volcengine.com/docs/ark/model-pricing?lang=zh
 const pricing = Object.freeze({
-  version: 'seedream-5-pro-2026-10-20', limitFen: 500,
+  version: 'seedream-5-pro-2026-10-20', limitFen: null,
   lowOutputFen: 30, highOutputFen: 60, lowMaxPixels: 2610000,
   extraInputFen: 2, freeInputs: 1, maxInputs: 10,
 });
@@ -24,10 +24,15 @@ function readBudget(folder) {
         reservedFen=costFen(settings.size,settings.inputImageCount ?? 10);
       } catch { reservedFen=78; }
     }
-    return [{stage:file.replace('-call.json',''),reservedFen,status:call.status}];
+    // The official pricing contract excludes images rejected by content review.
+    // A timeout or incomplete response remains uncertain, never a free request.
+    const rejected=call.status==='failed'&&Number(call.httpStatus)===400&&/SensitiveContent|PolicyViolation|ContentFilter|ContentPolicy/.test(call.code||'');
+    return [{stage:file.replace('-call.json',''),reservedFen:rejected?0:reservedFen,requestEstimateFen:reservedFen,status:call.status,billing:rejected?'review-rejected':call.status==='completed'?'estimated':'uncertain'}];
   });
   const reservedFen=calls.reduce((n,c)=>n+c.reservedFen,0);
-  return {pricingVersion:pricing.version,limitFen:pricing.limitFen,reservedFen,remainingFen:Math.max(0,pricing.limitFen-reservedFen),calls};
+  return {pricingVersion:pricing.version,limitFen:null,reservedFen,remainingFen:null,
+    estimatedFen:calls.filter(c=>c.billing==='estimated').reduce((n,c)=>n+c.reservedFen,0),
+    uncertainFen:calls.filter(c=>c.billing==='uncertain').reduce((n,c)=>n+c.reservedFen,0),calls};
 }
 function sizeFor(plan,batch,pixels) {
   const {aspectRatios}=require('./plan.cjs');
@@ -37,15 +42,9 @@ function sizeFor(plan,batch,pixels) {
 }
 function allocateRequest(folder,plan,batch,inputs,remainingBatches=1) {
   if(!Number.isInteger(remainingBatches)||remainingBatches<1)throw Error('缺少剩余图片批次，未发起生图。');
-  const budget=readBudget(folder);
-  // Keep enough for every remaining sheet, even when it uses all 10 input images.
-  const futureFen=(remainingBatches-1)*48;
-  const sizes=[sizeFor(plan,batch,2048*2048),sizeFor(plan,batch,1536*1536)];
-  const size=sizes.find(size=>costFen(size,inputs)+futureFen<=budget.remainingFen);
-  if(!size){
-    const error=Error(`本套图片预算上限 ¥5，已占用 ¥${(budget.reservedFen/100).toFixed(2)}（含计费未确认的请求）。剩余额度不足以完成剩余图片，未发起新生图；已完成素材可继续使用或导入。`);
-    error.phase='budget';throw error;
-  }
+  // The user removed the per-store cap. Keep the normal quality target and
+  // cost audit; bounded retry counts remain enforced by the workflow.
+  const size=sizeFor(plan,batch,2048*2048);
   return {size,reservedFen:costFen(size,inputs),pricingVersion:pricing.version,remainingBatches};
 }
 module.exports={pricing,costFen,readBudget,sizeFor,allocateRequest};

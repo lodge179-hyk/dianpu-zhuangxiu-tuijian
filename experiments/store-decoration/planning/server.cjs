@@ -207,10 +207,11 @@ async function handle(req, res) {
       if (request.regenerate !== undefined && typeof request.regenerate !== 'boolean') throw Error('重新生图选项无效');
       if (request.acknowledgeUncertain !== undefined && typeof request.acknowledgeUncertain !== 'boolean') throw Error('重新请求选项无效');
       if (request.continueOthers !== undefined && typeof request.continueOthers !== 'boolean') throw Error('继续生成选项无效');
+      if (request.batchId !== undefined && (typeof request.batchId !== 'string'||!state.batches.some(b=>b.id===request.batchId))) throw Error('要处理的图片批次不存在');
       try{require('./image-failure.cjs').assertContinuation(folderFor(id),state,request);}catch(error){return json(res,409,{error:safeError(error)});}
       locks.add(id); planning = true; state.status = 'generating'; save(folderFor(id), state);
       json(res, 202, state);
-      void generateRemaining({ id, folder: folderFor(id), state }, save, { regenerate: request.regenerate === true, acknowledgeUncertain:request.acknowledgeUncertain===true, continueOthers:request.continueOthers===true }).catch(error => { state.status = 'ready'; state.generationError = safeError(error); save(folderFor(id), state); }).finally(() => { locks.delete(id); planning = false; });
+      void generateRemaining({ id, folder: folderFor(id), state }, save, { regenerate: request.regenerate === true, acknowledgeUncertain:request.acknowledgeUncertain===true, continueOthers:request.continueOthers===true, batchId:request.batchId }).catch(error => { state.status = 'ready'; state.generationError = safeError(error); save(folderFor(id), state); }).finally(() => { locks.delete(id); planning = false; });
       return;
     }
     const editMatch=pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/edits(?:\/([a-f0-9-]{36})\/(apply|restore))?$/);
@@ -242,7 +243,13 @@ async function handle(req, res) {
     const runMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})$/);
     if (req.method === 'GET' && runMatch) {
       const id = runMatch[1], state = load(id);
-      return json(res, 200, { ...state, remainingIndependent:state.status==='ready'?require('./image-failure.cjs').remainingIndependent(folderFor(id),state).length:0, imageRecovery:state.status==='ready'?require('./image-failure.cjs').recoveryInfo(folderFor(id),state):null, canResumeResearch: !!cachedResearch({ id, folder: folderFor(id), state }) });
+      const failures=require('./image-failure.cjs'),folder=folderFor(id);
+      return json(res, 200, { ...state, imageBudget:require('./image-budget.cjs').readBudget(folder),
+        remainingIndependent:state.status==='ready'?failures.remainingIndependent(folder,state).length:0,
+        imageRecovery:state.status==='ready'?failures.recoveryInfo(folder,state):null,
+        recoverableBatches:state.status==='ready'?failures.recoverableBatches(folder,state):[],
+        generationIssueDetails:state.status==='ready'?failures.issueDetails(folder,state):[],
+        canResumeResearch: !!cachedResearch({ id, folder, state }) });
     }
     const downloadMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/download\/(shop\.png|materials\.zip)$/);
     if (['GET', 'POST'].includes(req.method) && downloadMatch) {

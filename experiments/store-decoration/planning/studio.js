@@ -373,15 +373,19 @@ function show(state,{navigate=false}={}){
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请返回「设计方向」。';}
  if(state.status==='needs-input'){status(state.workflow?.label||'请补充更清楚的商品图片。',true);$('recovery-note').textContent='返回「商品图片」补充图片后，再生成新方案。';}
  if(state.status==='ready'&&(total>filled||state.generationError)){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');
+  const otherSaved=(state.recoverableBatches||[]).filter(b=>b.batchId!==state.generationFailure?.batchId);
+  for(const b of otherSaved)recovery((b.kind==='crop'?'重做这 ':'恢复这 ')+b.imageCount+' 张图片','/api/runs/'+state.id+'/generate',{batchId:b.batchId,regenerate:b.kind==='crop'});
+  if(state.generationIssueDetails?.length)$('error-message').textContent=state.generationIssueDetails.map(i=>`${i.imageCount} 张图片：${i.message}${i.code?' ['+i.code+']':''}${i.requestId?' 请求编号：'+i.requestId:''}`).join('\n\n');
   if(state.generationError&&state.remainingIndependent){recovery('继续其余图片','/api/runs/'+state.id+'/generate',{continueOthers:true});$('status').textContent='已保存完成部分，其余图片可以继续';}
   if(state.generationFailure?.kind==='crop'){$('status').textContent='图片已保存，等待恢复排版';recovery('恢复已有图片','/api/runs/'+state.id+'/recover-images');$('recovery-note').textContent='识别保存的画面并组装，不重新生图。';
    if(state.cropRecoveryRequests>0){const redo=recovery('重新生成这一部分','/api/runs/'+state.id+'/generate',{regenerate:true});redo.className='text-button';redo.title='重新调用图片生成，仅处理未完成批次，已有图片保留';}
   }
   else if(state.generationFailure?.kind==='assembly'){$('status').textContent='图片已保存，等待恢复页面';recovery('恢复页面','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='使用已保存图片重新组装页面，不重新生图。';}
   else if(state.imageRecovery){
-   const info=state.imageRecovery;if(!state.remainingIndependent)$('status').textContent=info.title;
-   $('recovery-note').textContent=`已保存 ${filled} / ${total} 张图片。`+(state.remainingIndependent?'将跳过待处理部分，继续其余独立图片。':info.retry==='blocked'?'这次请求不会原样重发，可返回检查设计与参考素材。':info.retry==='confirm'?'上次结果与计费未确认，重新请求可能再次计费。':info.message);
-   if(info.retry==='blocked'){const back=el('button','返回设计方向',state.remainingIndependent?'text-button':'primary');back.type='button';back.onclick=()=>goFlow(2);$('recovery').append(back);}
+   const info=state.imageRecovery;if(otherSaved.length)$('status').textContent='部分图片待处理';else if(!state.remainingIndependent)$('status').textContent=info.title;
+   const blockedImages=(state.generationIssueDetails||[]).filter(i=>i.category==='policy').reduce((n,i)=>n+i.imageCount,0);
+   $('recovery-note').textContent=`已保存 ${filled} / ${total} 张图片。`+(otherSaved.length?`${blockedImages?blockedImages+' 张未通过'+(info.reason==='copyright'?'版权':'服务')+'审核；':''}另外 ${otherSaved.reduce((n,b)=>n+b.imageCount,0)} 张${otherSaved.every(b=>b.kind==='crop')?'比例不合适，可单独重做':'可单独恢复'}。重做按实际调用计费。`:state.remainingIndependent?'将跳过待处理部分，继续其余独立图片。':info.retry==='blocked'?'这次请求不会原样重发，可返回检查设计与参考素材。':info.retry==='confirm'?'上次结果与计费未确认，重新请求可能再次计费。':info.message);
+   if(info.retry==='blocked'){const back=el('button','返回设计方向',state.remainingIndependent||otherSaved.length?'text-button':'primary');back.type='button';back.onclick=()=>goFlow(2);$('recovery').append(back);}
    else if(!state.remainingIndependent)recovery(info.retry==='confirm'?'确认重新请求':'继续未完成图片','/api/runs/'+state.id+'/generate',{regenerate:false,...(info.retry==='confirm'?{acknowledgeUncertain:true}:{})});
    const browse=el('button','查看已有作品','text-button');browse.type='button';browse.onclick=async()=>{await recentRuns();$('recent-runs').scrollIntoView({block:'nearest',behavior:'smooth'});openRecent();$('recent-runs').focus({preventScroll:true});};$('recovery').append(browse);
   }

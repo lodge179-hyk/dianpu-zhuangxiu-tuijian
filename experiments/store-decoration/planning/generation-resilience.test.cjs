@@ -21,7 +21,7 @@ async function fixture(t,{policy=false,busy=false,invalid=false,cropFailures=0,r
 }
 test('one rejected independent batch does not block later images and is never silently regenerated',async t=>{
  const f=await fixture(t,{policy:true});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationIssues.length,1);assert.equal(f.r.state.generationIssues[0].batchId,'part-2');assert.equal(f.r.state.workflow.stage,'generation-failed');assert.deepEqual(fs.readFileSync(path.join(f.r.folder,'assets/first.png')),f.before);
- await assert.rejects(f.run(),/内容审核/);assert.equal(f.calls.length,3);
+ await assert.rejects(f.run(),/版权限制/);assert.equal(f.calls.length,3);
 });
 test('a recoverable layout failure regenerates only that batch once and completes without a final error',async t=>{
  const f=await fixture(t,{cropFailures:1});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.equal(f.r.state.automaticImageRetries['part-2'],1);assert.equal(f.r.state.workflow.stage,'complete');assert.equal(f.r.state.generationError,undefined);assert.equal(f.r.state.filledAssets.length,3);assert(fs.existsSync(path.join(f.r.folder,'part-2-attempt-1-source.png')));
@@ -29,8 +29,17 @@ test('a recoverable layout failure regenerates only that batch once and complete
 test('exhausted layout repair remains recoverable while unrelated batches finish',async t=>{
  const f=await fixture(t,{cropFailures:3});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationFailure.kind,'crop');f.allowCrop();await workflow.recoverSavedBatch(f.r,f.r.save,{fetcher:()=>{throw Error('no generation during saved recovery');}});assert.equal(f.r.state.filledAssets.length,3);assert.equal(f.r.state.generationError,undefined);assert.equal(f.calls.length,4);
 });
-test('optional regeneration cannot spend the allowance reserved for remaining batches',async t=>{
- const f=await fixture(t,{cropFailures:3,reserve:330});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationFailure.kind,'crop');assert(f.r.state.imageBudget.reservedFen<=500);
+test('layout recovery can exceed the old cap but remains bounded to one automatic regeneration',async t=>{
+ const f=await fixture(t,{cropFailures:3,reserve:490});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationFailure.kind,'crop');assert(f.r.state.imageBudget.reservedFen>500);assert.equal(f.r.state.automaticImageRetries['part-2'],1);
+});
+test('a saved layout failure can be regenerated independently beside a blocked copyright batch',async t=>{
+ const f=await fixture(t,{policy:true}),failures=require('./image-failure.cjs');f.r.state.filledAssets=['first'];f.r.state.generationAttempts={'part-2':1,'part-3':1};
+ f.r.state.generationIssues=[{batchId:'part-2',kind:'generation',message:'old error'},{batchId:'part-3',kind:'crop',message:'比例不合适'}];f.r.state.generationFailure={batchId:'part-2',kind:'generation'};f.r.state.generationError='old error';
+ fs.writeFileSync(path.join(f.r.folder,'part-2-attempt-1-call.json'),JSON.stringify({provider:'volcengine',status:'failed',httpStatus:400,code:'OutputImageSensitiveContentDetected.PolicyViolation',message:'The output may be related to copyright restrictions. Request id: test-request-2',reservedFen:60}));
+ fs.writeFileSync(path.join(f.r.folder,'part-3-attempt-1-source.png'),f.before);
+ assert.doesNotThrow(()=>failures.assertContinuation(f.r.folder,f.r.state));await assert.rejects(f.run({batchId:'part-2',regenerate:true}),/版权限制/);await assert.rejects(f.run({batchId:'missing'}),/不存在/);
+ assert.equal(failures.issueDetails(f.r.folder,f.r.state)[0].requestId,'test-request-2');assert.deepEqual(failures.recoverableBatches(f.r.folder,f.r.state),[{batchId:'part-3',kind:'crop',imageCount:1}]);
+ await f.run({batchId:'part-3',regenerate:true});assert.deepEqual(f.calls,['part-3']);assert.equal(f.r.state.generationAttempts['part-2'],1);assert.equal(f.r.state.generationAttempts['part-3'],2);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationIssues.length,1);assert.equal(f.r.state.generationFailure.batchId,'part-2');assert.deepEqual(fs.readFileSync(path.join(f.r.folder,'assets/first.png')),f.before);
 });
 test('a global provider outage retries once then pauses instead of burning all remaining requests',async t=>{
  const f=await fixture(t,{busy:true});await f.run();assert.deepEqual(f.calls,['part-1','part-1']);assert.equal(f.r.state.generationFailure.batchId,'part-1');assert.equal(f.r.state.filledAssets.length,0);assert.equal(f.r.state.automaticImageRetries['part-1'],1);assert.equal(require('./image-failure.cjs').remainingIndependent(f.r.folder,f.r.state).length,0);assert.match(f.r.state.generationError,/已自动重试一次/);

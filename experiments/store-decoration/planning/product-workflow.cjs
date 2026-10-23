@@ -134,15 +134,15 @@ function finishGeneration(run,save,priority){
  else {delete state.generationFailure;delete state.generationError;setStage(run,state.batches.every(filled)?'complete':'planned','素材已保存',save);}
  state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);save(run.folder,state);return state;
 }
-async function generateRemaining(run, save, { fetcher, regenerate = false, acknowledgeUncertain = false, continueOthers = false, retryDelayMs = 1500 } = {}) {
+async function generateRemaining(run, save, { fetcher, regenerate = false, acknowledgeUncertain = false, continueOthers = false, batchId:targetBatchId, retryDelayMs = 1500 } = {}) {
  const failures=require('./image-failure.cjs'),state=run.state;
- failures.assertContinuation(run.folder,state,{acknowledgeUncertain});
+ failures.assertContinuation(run.folder,state,{acknowledgeUncertain,batchId:targetBatchId});
  const issues=new Map((state.generationIssues||(state.generationFailure?[{...state.generationFailure,message:state.generationError}]:[])).map(i=>[i.batchId,i]));
- const priorFailure=state.generationFailure?.batchId;state.status='generating';state.generationKind='images';delete state.generationError;
+ const priorFailure=targetBatchId||state.generationFailure?.batchId;state.status='generating';state.generationKind='images';delete state.generationError;
  state.generationAttempts||={};state.automaticImageRetries||={};let stopAt;
  const remember=issue=>{issues.set(issue.batchId,issue);state.generationIssues=[...issues.values()];state.generationDeferredBatches=[...issues.keys()];save(run.folder,state);};
  const remaining=forceId=>Math.max(1,state.batches.filter(b=>!b.rows.flat().every(id=>state.filledAssets.includes(id))&&!issues.has(b.id)&&(b.id===forceId||!fs.existsSync(path.join(run.folder,`${b.id}-attempt-${state.generationAttempts[b.id]||0}-image.json`)))).length);
- for(const batch of [...state.batches]){
+ for(const batch of state.batches.filter(b=>!targetBatchId||b.id===targetBatchId)){
   if(batch.rows.flat().every(id=>state.filledAssets.includes(id))){
    if(issues.get(batch.id)?.kind==='assembly'){
     try{assembleSaved(run);}catch(error){remember({batchId:batch.id,kind:'assembly',message:redact(error.message).slice(0,600)});stopAt=batch.id;break;}

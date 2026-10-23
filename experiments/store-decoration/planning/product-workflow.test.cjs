@@ -45,8 +45,8 @@ function mockProvider(run, options = {}) {
       assert.ok(url.endsWith('/api/v3/images/generations'));
       assert.equal(body.response_format, 'b64_json'); assert.equal(body.stream, false);
       assert.equal(body.parameters, undefined); assert.equal(body.sequential_image_generation, undefined);
-      const batch = run.state.batches.find(b => body.prompt.endsWith(b.prompt));
-      assert.ok(batch, 'sent prompt must retain the complete reviewable batch prompt after any attachment guide');
+      const batch = run.state.batches.find(b => body.prompt.includes(b.prompt));
+      assert.ok(batch, 'sent prompt must retain the complete batch prompt alongside attachment and presentation guidance');
       const bytes = options.badSheet ? Buffer.from((await screenshot()).data.split(',')[1], 'base64') : await sheet(run.state.plan, batch);
       return response({ data: [{ b64_json: bytes.toString('base64') }], usage: { generated_images: 1 } });
     }
@@ -88,8 +88,8 @@ test('multiple product screenshots create one generic plan, exact prompts, crops
   assert.equal(mock.calls.length, 6); assert.equal(mock.calls[0].body.input.messages[1].content.filter(c => c.image).length, 4);
   assert.equal(result.research.selectedSources[0].url, 'https://www.example.com/products');
   const actual = fs.readFileSync(path.join(run.folder, result.batches[0].id + '-attempt-1-prompt.txt'), 'utf8');
-  assert.equal(actual, result.batches[0].prompt);
   const imageRequest = mock.calls.at(-1).body;
+  assert.equal(actual, imageRequest.prompt); assert.ok(actual.includes(result.batches[0].prompt));
   assert.equal(imageRequest.response_format, 'b64_json'); assert.equal(imageRequest.model, 'doubao-seedream-5-0-pro-260628'); assert.equal(imageRequest.parameters, undefined);
   const [w, h] = batchSize(result.plan, result.batches[0]).split('*').map(Number); assert.ok(w * h <= 2048 * 2048);
   const files = unzipSync(await materialsZip(run.folder, result));

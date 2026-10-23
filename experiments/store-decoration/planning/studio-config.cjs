@@ -74,5 +74,5 @@ function createStudio(mode, input = {}, {version=3} = {}) {
   if (!style) throw Error('此风格不属于当前品类，请重新选择。');
   return studioSchema.parse({version,mode,options,style,...(version===1?{minModules:8,maxModules:16,maxAssets:24,maxBatches:6}:{minModules:version>=3?12:16,maxModules:24,maxAssets:40,maxBatches:10,minPageHeight:4800,...(version>=3?{pageLength:{preferredMin:4800,preferredMax:7200,strategy:'content-led'}}:{})})});
 }
-function publicStudio() { return {version:3,families,modes:categories.map(c=>({...c,styles:styles[c.id]})),defaults:{modules:['signboard','carousel'],styleId:'auto',preserveProducts:false,shopName:''},maxAssets:40,maxBatches:10,minModules:12,maxModules:24,imageBudgetFen:500}; }
+function publicStudio() { return {version:3,families,modes:categories.map(c=>({...c,styles:styles[c.id]})),defaults:{modules:['signboard','carousel'],styleId:'auto',preserveProducts:false,shopName:''},maxAssets:40,maxBatches:10,minModules:12,maxModules:24,imageBudgetFen:null}; }
 module.exports={ families,styles,optionsSchema,studioSchema,createStudio,publicStudio };

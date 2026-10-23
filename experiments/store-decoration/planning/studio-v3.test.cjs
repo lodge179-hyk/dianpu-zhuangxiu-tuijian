@@ -17,21 +17,30 @@ test('JSON recovers interior syntax without inventing data or completing truncat
  for(const s of ['{"x":','{"x":1','{"x":{"y":1}','{"x":"未结束','{"x":undefined}','{"x":NaN}','{x:1}'])
    assert.throws(()=>parseJson(s),/JSON/);
 });
-test('whole storefront budget includes input images, uncertain calls and resumed history',t=>{
+test('store cost estimates include inputs and uncertain history without a five-yuan hard stop',t=>{
  const folder=temporary(t),plan={assets:[{id:'a',aspect:'4:3'}]},batch={id:'structure-1',rows:[['a']]};
  assert.equal(costFen('1536x1536',10),48);assert.equal(costFen('2048x2048',10),78);
  for(let i=1;i<=10;i++){
    const a=allocateRequest(folder,plan,batch,10,11-i);
-   assert.equal(a.reservedFen,48);
+   assert.equal(a.reservedFen,78);
    fs.writeFileSync(path.join(folder,`structure-${i}-attempt-1-call.json`),JSON.stringify({...a,status:i===2?'transport-unknown':'completed'}));
  }
- assert.equal(readBudget(folder).reservedFen,480);
- assert.throws(()=>allocateRequest(folder,plan,batch,0,1),/未发起新生图/);
+ assert.equal(readBudget(folder).reservedFen,780);assert.equal(readBudget(folder).uncertainFen,78);assert.equal(readBudget(folder).limitFen,null);
+ assert.equal(allocateRequest(folder,plan,batch,0,1).reservedFen,60);
  const old=temporary(t);
  fs.writeFileSync(path.join(old,'structure-1-attempt-1-call.json'),'{"status":"completed"}');
  fs.writeFileSync(path.join(old,'structure-1-attempt-1-settings.json'),'{"size":"2048x2048","inputImageCount":3}');
  assert.equal(readBudget(old).reservedFen,64);
  assert.equal(allocateRequest(old,plan,batch,0).reservedFen,60);
+});
+test('review rejections are excluded from cost estimates but interrupted calls stay uncertain',t=>{
+ const folder=temporary(t),records=[
+  {status:'failed',httpStatus:400,code:'OutputImageSensitiveContentDetected.PolicyViolation'},
+  {status:'completed'},
+  {status:'transport-unknown',httpStatus:400,code:'OutputImageSensitiveContentDetected.PolicyViolation'}
+ ];
+ records.forEach((r,i)=>fs.writeFileSync(path.join(folder,`structure-${i+1}-attempt-1-call.json`),JSON.stringify({provider:'volcengine',reservedFen:60,...r})));
+ const budget=readBudget(folder);assert.equal(budget.reservedFen,120);assert.equal(budget.estimatedFen,60);assert.equal(budget.uncertainFen,60);assert.equal(budget.calls[0].billing,'review-rejected');assert.equal(budget.calls[0].requestEstimateFen,60);
 });
 const recognition={sufficient:true,categories:['手袋'],products:[{category:'手袋',description:'弧形手袋，短提手',imageIndex:1}],observations:[],uncertainties:[],missing:[]};
 function page(types){
