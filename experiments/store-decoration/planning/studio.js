@@ -226,11 +226,16 @@ $('studio-form').onsubmit=async e=>{
  catch(error){lock(false);notice('form-error',error.message,true);}
 };
 function fitPreview(){if($('preview-panel').classList.contains('hidden')||!$('preview-canvas').clientWidth)return;const width=Math.min(483,$('preview-canvas').clientWidth),scale=width/483;const actual=$('frame').contentDocument?.querySelector('#shop')?.getBoundingClientRect().height;const nativeHeight=actual??current?.layout?.height??0;const height=Math.ceil(nativeHeight*scale);$('frame').style.height=(Math.ceil(nativeHeight)+1)+'px';$('preview-stage').style.width=width+'px';$('preview-stage').style.height=height+'px';$('frame').style.transform=`scale(${scale})`;}
-function scrollPreviewTo(id){
+function scrollPreviewTo(id,assetId=null,{returning=false}={}){
  const section=$('frame').contentDocument?.getElementById(id);if(!section)return;
- const top=section.offsetTop*Math.min(483,$('preview-canvas').clientWidth)/483;
- if(innerWidth<=800)window.scrollTo({top:scrollY+$('preview-stage').getBoundingClientRect().top+top-document.querySelector('.flow-nav').offsetHeight-16,behavior:reduceMotion.matches?'instant':'smooth'});
- else $('preview-canvas').scrollTo({top,behavior:reduceMotion.matches?'instant':'smooth'});
+ const target=$('frame').contentWindow.storefrontPreview?.reveal({moduleId:id,assetId})||section;
+ const top=(target.getBoundingClientRect().top+$('frame').contentWindow.scrollY)*Math.min(483,$('preview-canvas').clientWidth)/483;
+ const behavior=reduceMotion.matches?'instant':'smooth';
+ if(innerWidth<=800)window.scrollTo({top:scrollY+$('preview-stage').getBoundingClientRect().top+top-document.querySelector('.flow-nav').offsetHeight-16,behavior});
+ else{
+  $('preview-canvas').scrollTo({top,behavior});
+  if(returning)$('preview-canvas').scrollIntoView({block:'nearest',behavior});
+ }
 }
 function updatePreview(){const state=current;if(!state?.plan)return;try{$('frame').contentWindow.storefrontPreview?.update({
  id:state.id,filledAssets:state.filledAssets||[],active:['planning','generating'].includes(state.status),failed:!!state.generationError,

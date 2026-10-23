@@ -147,3 +147,19 @@ body.is-editing .workspace{grid-template-columns:minmax(0,440px) minmax(0,1fr);m
  body[data-flow-step="3"] #preview-heading .eyebrow{display:none}
  body[data-flow-step="3"] #preview-heading{margin-bottom:20px}
 }
+
+/* Keep the selected artwork and its scope next to the request composer. */
+.edit-module-option{display:flex;align-items:center;gap:12px;min-height:62px}
+.edit-option-thumb{width:54px;height:44px;flex:none;display:grid;place-items:center;border-radius:5px;background:#f1f4f0;color:var(--muted);font-size:10px;overflow:hidden}
+.edit-option-thumb img{width:100%;height:100%;object-fit:contain}
+.edit-option-info{display:flex;flex-direction:column;gap:5px;min-width:0;text-align:left}.edit-option-info>span{overflow-wrap:anywhere}.edit-option-info small{font-size:11px;color:var(--muted)}
+#edit-form[hidden]{display:none}.edit-selection{padding:16px;background:#f8faf7;border:1px solid var(--line);border-radius:12px;margin-bottom:22px}
+.edit-selection-heading{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}.edit-selection-heading>span{font-size:11px;color:var(--muted)}.edit-selection-heading strong{font-size:14px;line-height:1.6;font-weight:500;overflow-wrap:anywhere}
+.edit-selection-preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin-bottom:16px}.edit-selection-preview.is-single{grid-template-columns:1fr}
+.edit-selection-preview figure{min-width:0;margin:0}.edit-selection-preview img{display:block;width:100%;height:104px;object-fit:contain;border-radius:6px;background:#fff}.edit-selection-preview.is-single img{height:150px}
+.edit-selection-preview figcaption{text-align:center;font-size:11px;color:var(--muted);margin-top:6px}.edit-preview-waiting{display:grid;place-items:center;min-height:104px;font-size:12px;color:var(--muted);background:#eef2ec}
+.edit-text-preview{grid-column:1/-1;font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#fff;border-radius:6px;max-height:180px;overflow:auto}
+.edit-scope-heading{font-size:12px;margin-bottom:8px}.edit-selection .edit-targets{flex-wrap:wrap;gap:8px;padding:0;overflow:visible}.edit-selection .edit-target{flex:0 1 auto;min-height:40px;padding:8px 13px;font-size:12px;background:#fff;border:1px solid var(--line)}
+.edit-selection .edit-target[aria-pressed=true]{background:#e9f1eb;border-color:var(--accent);color:var(--accent);font-weight:600}
+.edit-scope-description{font-size:12px;line-height:1.7;color:var(--accent);margin-top:12px}.edit-input-label{display:block;font-size:13px;margin-bottom:10px}
+@media(max-width:800px){.edit-selection{padding:14px}.edit-selection .edit-target{min-height:44px}.edit-send-row small{display:none}.edit-send-row{justify-content:flex-end}}

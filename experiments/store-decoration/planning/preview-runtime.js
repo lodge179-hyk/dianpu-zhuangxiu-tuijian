@@ -152,18 +152,32 @@
   };
   const editableSections=[...document.querySelectorAll('[data-kind]')];
   const originalTabs=new Map(editableSections.map(s=>[s,s.getAttribute('tabindex')]));
+  // Reveal the selected image even when it lives in a later carousel slide or
+  // outside a horizontal list's viewport. Never scroll the iframe document.
+  const reveal=({moduleId,assetId})=>{
+    const section=editableSections.find(s=>s.id===moduleId);if(!section)return null;
+    const slot=slots.find(s=>s.id===assetId&&section.contains(s.holder));
+    if(slot){
+      for(const c of carousels){const i=c.slides.indexOf(slot);if(i>=0){c.show(i,false);c.resumeAt=performance.now()+5000;}}
+      if(section.classList.contains('preview-scroll')){
+        const rect=slot.holder.getBoundingClientRect(),view=section.getBoundingClientRect();
+        if(rect.left<view.left||rect.right>view.right)section.scrollTo({left:section.scrollLeft+rect.left-view.left,behavior:'instant'});
+      }
+    }
+    return slot?.holder||section;
+  };
   const setEditing=next=>{
     editing=next;document.documentElement.classList.toggle('preview-editing',!!next.enabled);
-    for(const section of editableSections){section.classList.toggle('preview-edit-selected',!!next.enabled&&section.id===next.moduleId);if(next.enabled)section.tabIndex=0;else{const tab=originalTabs.get(section);if(tab===null)section.removeAttribute('tabindex');else section.setAttribute('tabindex',tab);}}
+    for(const section of editableSections){section.classList.toggle('preview-edit-selected',!!next.enabled&&!next.assetId&&section.id===next.moduleId);if(next.enabled)section.tabIndex=0;else{const tab=originalTabs.get(section);if(tab===null)section.removeAttribute('tabindex');else section.setAttribute('tabindex',tab);}}
     for(const s of slots)s.holder.classList.toggle('preview-asset-selected',!!next.enabled&&s.id===next.assetId);
-    if(next.enabled&&next.assetId)for(const c of carousels){const i=c.slides.findIndex(s=>s.id===next.assetId);if(i>=0&&i!==c.index)c.show(i,false);}
+    if(next.enabled&&next.assetId)reveal(next);
   };
   const selectTarget=target=>{const section=target.closest('[data-kind]');if(!section)return;const asset=target.closest('[data-asset-id]');window.parent.postMessage({type:'storefront-select',runId:initial.id,moduleId:section.id,assetId:asset?.dataset.assetId||null},location.origin);};
   if(!staticView&&window.parent!==window){
     document.addEventListener('click',e=>{if(editing.enabled&&e.target.closest('[data-kind]')){e.preventDefault();e.stopPropagation();selectTarget(e.target);}},true);
     document.addEventListener('keydown',e=>{if(editing.enabled&&(e.key==='Enter'||e.key===' ')&&e.target.matches('[data-kind]')){e.preventDefault();selectTarget(e.target);}});
   }
-  window.storefrontPreview={update,setEditing};
+  window.storefrontPreview={update,setEditing,reveal};
   // Replacing src cancels the renderer's initial decode(). This preview owns
   // the new loads; an aborted old decode must not reject the ready promise.
   const ready=Promise.resolve(window.experimentReady).catch(()=>{});

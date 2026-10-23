@@ -48,13 +48,22 @@ test('sliding posters and products drag without scrollbars; scaled iframe drag n
   await frame.evaluate(()=>storefrontPreview.setEditing({enabled:true,moduleId:null,assetId:null}));
   const hero=frame.locator('#small');const original=await hero.locator('.preview-slot').first().boundingBox();await drag(page,hero,-110);
   const shifted=await hero.locator('.preview-slot').first().boundingBox();assert(Math.abs(shifted.x-original.x+110)<3,'scaled preview must follow the actual pointer distance');await page.mouse.up();assert.equal(await page.evaluate(()=>selections.length),0);
-  await hero.locator('.preview-slot:not([hidden])').click();assert.equal(await page.evaluate(()=>selections.length),1);
+  await hero.locator('.preview-slot:not([hidden])').click();await page.waitForFunction(()=>selections.length===1);
   for(const id of ['posters','products']){
    const section=frame.locator('#'+id);await drag(page,section,-130);assert(await section.evaluate(n=>n.scrollLeft)>50);await page.mouse.up();assert(await section.evaluate(n=>n.scrollLeft)>50);
    assert.equal(await section.evaluate(n=>getComputedStyle(n).scrollbarWidth),'none');assert.equal(await page.evaluate(()=>selections.length),1,'dragging must not select even in edit mode');
    const target=section.locator('.preview-slot').filter({visible:true}).first();await target.click();await page.waitForFunction(()=>selections.length===2);await page.evaluate(()=>selections.pop());
   }
   assert.equal(await frame.locator('#single').evaluate(n=>n.classList.contains('can-drag')),false);
+  // Returning from local editing must reveal the exact slide / offscreen card.
+  for(const id of ['posters','products']){
+   const assetId=id==='posters'?'four':'five';
+   await frame.evaluate(({id,assetId})=>storefrontPreview.reveal({moduleId:id,assetId}),{id,assetId});
+   assert(await frame.locator('#'+id).evaluate((section,assetId)=>{const image=section.querySelector(`[data-asset-id="${assetId}"]`).getBoundingClientRect(),view=section.getBoundingClientRect();return image.left>=view.left-1&&image.right<=view.right+1;},assetId),'the selected last item is horizontally visible');
+  }
+  await frame.evaluate(()=>{storefrontPreview.setEditing({enabled:false});storefrontPreview.reveal({moduleId:'small',assetId:'three'});});
+  assert.equal(await hero.locator('.carousel-dot.is-active').getAttribute('data-carousel-dot'),'2');
+  assert.equal(await frame.evaluate(()=>scrollY),0,'revealing never scrolls the iframe document');
   const fs=require('node:fs'),path=require('node:path'),proof=path.join(__dirname,'output/drag-ui-proof');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'scaled-drag.png')});
  }finally{await browser.close();}
 });

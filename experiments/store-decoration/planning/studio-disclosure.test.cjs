@@ -38,9 +38,9 @@ test('disclosures stay in flow, animate reversibly, expose keyboard and touch hi
   await page.waitForFunction(()=>document.querySelector('#design-preferences').dataset.expanded==='true'&&!document.querySelector('#design-preferences > .disclosure-content').inert);
   await settled('#design-preferences > .disclosure-content');await page.locator('#shop-name').fill('可继续输入');
   await page.screenshot({path:path.join(proof,'desktop-settings.png'),fullPage:true});
-  await page.locator('[data-flow-target="3"]').click();await page.locator('#edit-toggle').click();await page.locator('#edit-module-picker > summary').click();await page.locator('#edit-module-options').waitFor({state:'visible'});await settled('#edit-module-picker > .disclosure-content');
+  await page.locator('[data-flow-target="3"]').click();await page.locator('#edit-toggle').click();await page.locator('#edit-module-options').waitFor({state:'visible'});await settled('#edit-module-picker > .disclosure-content');
   assert.equal(await page.locator('#edit-module-options').evaluate(n=>getComputedStyle(n).position),'static');
-  const list=await page.locator('#edit-module-options').boundingBox(),form=await page.locator('#edit-form').boundingBox();assert.ok(form.y>=list.y+list.height);
+  assert(await page.evaluate(()=>document.querySelector('#edit-context').getBoundingClientRect().top>=document.querySelector('#edit-module-options').getBoundingClientRect().bottom),'the hint follows the expanded list');assert.equal(await page.locator('#edit-form').isVisible(),false,'choose an object before showing the composer');
   await page.screenshot({path:path.join(proof,'desktop-local-edit.png'),fullPage:true});
   await page.locator('#edit-module-options button').nth(1).click();await page.waitForFunction(()=>!document.querySelector('#edit-module-picker').open);assert.equal(await page.locator('#edit-instruction').isEnabled(),true);assert.equal(await page.locator('#edit-context').isVisible(),false);
   await page.locator('#edit-close').click();await page.locator('[data-flow-target="2"]').click();await page.emulateMedia({reducedMotion:'reduce'});await page.locator('#module-settings > summary').click();assert.equal(await page.locator('#module-settings .disclosure-content').evaluate(n=>n.getAnimations().length),0);
