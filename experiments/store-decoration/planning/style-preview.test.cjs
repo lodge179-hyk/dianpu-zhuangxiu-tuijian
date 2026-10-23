@@ -5,7 +5,8 @@ const {makeFixture}=require('./local-edit-fixture.cjs'),{publicStudio}=require('
 
 test('style illustrations follow selection on desktop and touch without modifying or generating artwork',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'style-preview-')),id='11111111-2222-4333-8444-555555555555',folder=path.join(root,id);
- const fixture=await makeFixture(folder,id);fixture.state.inputs=[{file:'assets/first.png',name:'已有商品.png',width:600,height:200}];fixture.save(folder,fixture.state);
+ const fixture=await makeFixture(folder,id),photos=['piaget-rose.jpg','jewelry-wearing.jpg','watches-collection.jpg'].map(name=>fs.readFileSync(path.join(__dirname,'visual-references',name)));
+ fixture.state.inputs=[];for(const [i,photo]of photos.entries()){const file=`input-${i+1}.jpg`,meta=await require('sharp')(photo).metadata();fs.writeFileSync(path.join(folder,file),photo);fixture.state.inputs.push({file,name:'已有商品'+(i+1)+'.jpg',width:meta.width,height:meta.height,bytes:photo.length});}fixture.save(folder,fixture.state);
  const stateBefore=fs.readFileSync(path.join(folder,'state.json'),'utf8');
  const child=spawn(process.execPath,['--require','./test-network-guard.cjs','server.cjs'],{cwd:__dirname,windowsHide:true,env:{...process.env,PLANNER_PORT:'0',PLANNER_OUTPUT_DIR:root},stdio:['ignore','pipe','pipe']});let browser;
  try{
@@ -13,11 +14,15 @@ test('style illustrations follow selection on desktop and touch without modifyin
   browser=await chromium.launch({channel:'chrome',headless:true});const errors=[];let writes=0;
   const proof=path.join(__dirname,'output/style-preview-proof');fs.mkdirSync(proof,{recursive:true});
   const settled=p=>p.waitForFunction(()=>!document.getAnimations().some(a=>a.effect?.getTiming().iterations!==Infinity));
+  const photosReady=p=>p.waitForFunction(()=>document.querySelectorAll('.sample-photo-slot[data-image-state="loaded"]').length===7);
+  const photoUrls=p=>p.locator('#style-preview-photos image').evaluateAll(ns=>ns.map(n=>n.getAttribute('href')));
   const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();page.setDefaultTimeout(10000);
   const guard=async p=>{p.on('pageerror',e=>errors.push(e.message));await p.route('**/*',r=>{if(r.request().method()!=='GET'){writes++;return r.abort();}return r.request().url().startsWith(address+'/')?r.continue():r.abort();});};
   await guard(page);await page.goto(address+'/?run='+id);await page.frameLocator('#frame').locator('#shop').waitFor();
   const artwork=await page.frameLocator('#frame').locator('#shop').innerHTML(),frame=await page.locator('#frame').getAttribute('src');
   await page.locator('[data-flow-target="2"]').click();assert(await page.locator('#style-preview-desktop #style-preview').isVisible());assert.equal(await page.locator('#preview-panel').isVisible(),false);
+  await photosReady(page);const originalPhotos=await photoUrls(page);assert.equal(new Set(originalPhotos).size,3,'saved original images fill the preview');
+  assert(await page.locator('#style-preview-photos image').evaluateAll(ns=>ns.every(n=>n.getAttribute('preserveAspectRatio')==='xMidYMid meet'&&getComputedStyle(n).filter==='none'&&getComputedStyle(n).opacity==='1')),'show complete unfiltered photos');
   const metrics=()=>page.locator('#style-preview').evaluate(n=>{const r=n.getBoundingClientRect();return {top:r.top,width:r.width,height:r.height,layout:n.dataset.layout,base:getComputedStyle(n).getPropertyValue('--sample-base'),titleFont:getComputedStyle(n.querySelector('.sample-title')).fontFamily,art:getComputedStyle(n.querySelector('.sample-art')).transform};});
   const looks=new Set();
   for(const mode of publicStudio().modes.filter(m=>!m.legacy)){
@@ -30,6 +35,7 @@ test('style illustrations follow selection on desktop and touch without modifyin
    }
   }
   assert(looks.size>=5,'selection changes typography and composition, not only swatches');
+  assert.deepEqual(await photoUrls(page),originalPhotos,'style changes keep the same original photos');
   await page.locator('#category-trigger').click();await page.getByRole('option',{name:'珠宝饰品',exact:true}).click();await page.getByRole('radio',{name:'高端奢华',exact:true}).check();
   await page.locator('#shop-name').fill('风格示意店');assert.equal(await page.locator('#style-preview-shop').textContent(),'风格示意店');
   await page.locator('#style-options').scrollIntoViewIfNeeded();await settled(page);await page.screenshot({path:path.join(proof,'desktop-luxury.png')});
@@ -38,6 +44,7 @@ test('style illustrations follow selection on desktop and touch without modifyin
   await page.locator('[data-flow-target="3"]').click();assert.equal(await page.locator('#style-preview').isVisible(),false);assert(await page.locator('#preview-panel').isVisible());assert.equal(await page.locator('#frame').getAttribute('src'),frame);assert.equal(await page.frameLocator('#frame').locator('#shop').innerHTML(),artwork,'saved artwork is unchanged by theme exploration');
 
   const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),phone=await mobile.newPage();phone.setDefaultTimeout(10000);await guard(phone);await phone.goto(address+'/?run='+id);await phone.frameLocator('#frame').locator('#shop').waitFor();await phone.locator('[data-flow-target="2"]').tap();
+  await photosReady(phone);
   await phone.locator('#category-trigger').tap();await phone.getByRole('option',{name:'美妆个护',exact:true}).tap();
   for(const [width,height] of [[320,640],[390,844],[768,600],[800,1024],[801,700],[1024,768],[844,390],[568,320]]){
    await phone.setViewportSize({width,height});await phone.locator('.style-option').last().scrollIntoViewIfNeeded();await phone.locator('.style-option').last().tap();
@@ -48,10 +55,28 @@ test('style illustrations follow selection on desktop and touch without modifyin
    if(height<500)await phone.screenshot({path:path.join(proof,`compact-${width}.png`)});
    if(width<=800)assert(view.y>=nav.y+nav.height-1,'sticky preview clears the step navigation: '+JSON.stringify({width,height,view,nav}));
   }
-  await phone.setViewportSize({width:390,height:844});await phone.getByRole('radio',{name:'色彩实验室',exact:true}).check();await settled(phone);await phone.screenshot({path:path.join(proof,'mobile-pigment.png')});
-  await phone.getByRole('radio',{name:'清透日常',exact:true}).check();await settled(phone);await phone.screenshot({path:path.join(proof,'mobile-fresh.png')});
+  await phone.setViewportSize({width:390,height:844});
+  for(const [name,file]of [['色彩实验室','mobile-pigment.png'],['清透日常','mobile-fresh.png']]){
+   const card=phone.locator('.style-option').filter({has:phone.getByRole('radio',{name,exact:true})});await card.tap();await settled(phone);
+   const choice=await card.boundingBox(),illustration=await phone.locator('#style-preview').boundingBox();assert(choice.y>=illustration.y+illustration.height&&choice.y+choice.height<=844,'touch selection keeps the chosen card and photos visible');
+   await phone.screenshot({path:path.join(proof,file)});
+  }
   await phone.emulateMedia({reducedMotion:'reduce'});await phone.getByRole('radio',{name:'AI 推荐',exact:true}).check();assert.equal(await phone.locator('#style-preview').evaluate(n=>n.getAnimations({subtree:true}).length),0);
   await phone.locator('#direction-back').tap();await phone.locator('#images-next').tap();assert.equal(await phone.locator('#style-preview').getAttribute('data-style'),'auto');
+  // Newly selected local files stay on the device; six, one and zero uploads
+  // must all replace the previous work without leaving stale image URLs.
+  await phone.locator('#new-project').tap();assert.equal(await phone.locator('#style-preview-photos image').count(),0);
+  const uploads=Array.from({length:6},(_,i)=>({name:`上传${i+1}.jpg`,mimeType:'image/jpeg',buffer:photos[i%photos.length]}));
+  await phone.locator('#screenshot').setInputFiles(uploads);await phone.waitForFunction(()=>document.querySelectorAll('.input-item').length===6);await phone.locator('#images-next').tap();await photosReady(phone);
+  const localPhotos=await photoUrls(phone);assert.equal(new Set(localPhotos).size,6);assert(localPhotos.every(url=>url.startsWith('blob:')));
+  await phone.getByRole('radio',{name:'清爽品牌',exact:true}).check();assert.deepEqual(await photoUrls(phone),localPhotos);
+  await phone.locator('#direction-back').tap();await phone.getByRole('button',{name:'移除 上传1.jpg',exact:true}).tap();await phone.locator('#images-next').tap();await photosReady(phone);assert(!(await photoUrls(phone)).includes(localPhotos[0]),'removed photo is not retained by the illustrative preview');
+  await phone.locator('#direction-back').tap();await phone.locator('#clear-images').tap();assert.equal(await phone.locator('#style-preview-photos image').count(),0);assert.equal(await phone.locator('#style-preview').getAttribute('data-has-images'),'false');
+  await phone.locator('#screenshot').setInputFiles(uploads[0]);await phone.waitForFunction(()=>document.querySelectorAll('.input-item').length===1);await phone.locator('#images-next').tap();await photosReady(phone);assert.equal(new Set(await photoUrls(phone)).size,1);
+  // A missing saved source gets a readable fallback and can be replaced.
+  await phone.route('**/input-1.jpg',r=>r.fulfill({status:404,body:'missing fixture'}));await phone.goto(address+'/?run='+id);await phone.frameLocator('#frame').locator('#shop').waitFor();await phone.locator('[data-flow-target="2"]').tap();await phone.waitForFunction(()=>document.querySelector('.sample-photo-slot[data-image-state="error"]'));
+  assert.match(await phone.locator('#style-preview-image-note').textContent(),/部分原图无法读取/);assert(await phone.locator('.sample-photo-slot[data-image-state="error"] image').evaluateAll(ns=>ns.every(n=>getComputedStyle(n).opacity==='0')));
+  await phone.locator('#direction-back').tap();await phone.getByRole('button',{name:'移除 已有商品1.jpg',exact:true}).tap();await phone.locator('#images-next').tap();await photosReady(phone);assert.doesNotMatch(await phone.locator('#style-preview-image-note').textContent(),/无法读取/);
   assert.deepEqual(errors,[]);assert.equal(writes,0);assert.equal(fs.readFileSync(path.join(folder,'state.json'),'utf8'),stateBefore);
  }finally{if(browser)await browser.close();if(child.exitCode===null){child.kill();await once(child,'exit');}if(!path.resolve(root).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('Unsafe cleanup');fs.rmSync(root,{recursive:true,force:true});}
 });

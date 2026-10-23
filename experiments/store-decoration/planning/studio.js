@@ -66,6 +66,29 @@ function previewInk(background,preferred){
  if(contrast(preferred)>=4.5)return preferred;
  return contrast('#17231E')>contrast('#FFFFFF')?'#17231E':'#FFFFFF';
 }
+const svgNode=(tag,attrs={})=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))n.setAttribute(key,value);return n;};
+const stylePhotoSlots=[[24,150,252,124],[26,308,40,40],[95,308,40,40],[164,308,40,40],[233,308,40,40],[22,428,118,102],[160,428,118,102]].map(([x,y,width,height])=>{
+ const group=svgNode('g',{class:'sample-photo-slot'});$('style-preview-photos').append(group);return {group,x,y,width,height,url:null};
+});
+function stylePhotoNote(){
+ const failed=stylePhotoSlots.some(s=>s.group.dataset.imageState==='error');
+ $('style-preview-image-note').textContent=failed?'部分原图无法读取，可返回「商品图片」更换。':selectedImages.length?'原图仅作配色与排版示意，不会修改图片。':'仅示意配色与排版，实际设计将结合你的商品。';
+}
+function updateStylePhotos(){
+ const count=selectedImages.length;$('style-preview').dataset.hasImages=String(count>0);
+ // Use all six possible uploads: the lead photo, two product cards and the
+ // last four navigation thumbnails. A single upload is reused as-is.
+ const indices=[0,...Array.from({length:4},(_,i)=>Math.max(0,count-4)+i),1,2];
+ stylePhotoSlots.forEach((slot,i)=>{
+  const item=count?selectedImages[indices[i]%count]:null,url=item?.url||null;if(slot.url===url)return;
+  slot.url=url;slot.group.replaceChildren();delete slot.group.dataset.imageState;if(!item)return;
+  const {x,y,width,height,group}=slot,back=svgNode('rect',{x,y,width,height,rx:3,class:'sample-photo-back'}),photo=svgNode('image',{x,y,width,height,preserveAspectRatio:'xMidYMid meet'}),fallback=svgNode('text',{x:x+width/2,y:y+height/2+3,'text-anchor':'middle','font-size':width<50?5:11,class:'sample-photo-fallback'});
+  fallback.textContent=width<50?'未加载':'图片不可用';group.dataset.imageState='loading';
+  const finish=state=>{if(slot.url!==url||!photo.isConnected)return;group.dataset.imageState=state;stylePhotoNote();};
+  photo.onload=()=>finish('loaded');photo.onerror=()=>finish('error');group.append(back,photo,fallback);photo.setAttribute('href',url);
+ });
+ stylePhotoNote();
+}
 function updateStylePreview(mode,{styleId,shopName}){
  const selected=mode.styles.find(s=>s.id===styleId),automatic=!selected,colors=selected?.colors||['#F3F5F2','#526058','#B9C6BD'];
  const darkHero=['luxury','dynamic'].includes(styleId),base=darkHero?colors[2]:colors[0],accent=darkHero?colors[1]:colors[2],hero=darkHero?colors[0]:base;
@@ -76,7 +99,8 @@ function updateStylePreview(mode,{styleId,shopName}){
  const description=automatic?'将根据你的商品确定配色与排版。':selected.description;
  if($('style-preview-description').textContent!==description)$('style-preview-description').textContent=description;
  const name=Array.from(shopName||'你的店铺');$('style-preview-shop').textContent=name.length>14?name.slice(0,13).join('')+'…':name.join('');
- preview.querySelector('[role=img]').setAttribute('aria-label',`${title}风格示意：${description}尚未生成店铺设计。`);
+ updateStylePhotos();
+ preview.querySelector('[role=img]').setAttribute('aria-label',`${title}风格示意，${selectedImages.length?'展示你上传的 '+selectedImages.length+' 张原图。':''}${description} 尚未生成店铺设计。`);
 }
 function updateSummary(){
  if(!config)return;
