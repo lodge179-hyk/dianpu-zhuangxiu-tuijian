@@ -1,6 +1,12 @@
 (() => {
  let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='',previewPosition=null,selectedDuringEdit=false;
  const drafts=new Map(),panel=$('edit-panel'),input=$('edit-instruction');
+ const readings=new Map(),messages=$('edit-messages');let conversationId='',conversationContent='',unread=false;
+ const nearLatest=()=>messages.scrollHeight-messages.clientHeight-messages.scrollTop<36;
+ function updateLatest(){const atEnd=nearLatest();if(atEnd)unread=false;$('edit-latest').hidden=atEnd;$('edit-latest').textContent=unread?'有新回复 · 查看最新':'回到最新';}
+ function rememberReading(){if(conversationId&&open&&!panel.hidden)readings.set(conversationId,{top:messages.scrollTop,following:nearLatest(),unread,content:conversationContent});}
+ function latest(){messages.scrollTop=messages.scrollHeight;unread=false;updateLatest();rememberReading();}
+ function fitConversation(){const height=Math.round(window.visualViewport?.height||innerHeight);panel.style.setProperty('--edit-viewport-height',height+'px');$('edit-conversation').dataset.compact=String(height<500);}
  const module=()=>current?.plan?.modules.find(m=>m.id===moduleId);
  const selectedAssets=()=>assetId?[assetId]:module()?.props.assetIds||[];
  const moduleNames={
@@ -31,14 +37,15 @@
   let position=previewPosition;
   if(value){previewPosition=capturePreviewPosition();selectedDuringEdit=false;}
   else if(innerWidth>800&&previewPosition){const live=capturePreviewPosition();if(live)position={...live,documentTop:previewPosition.documentTop};}
-  remember();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
+  remember();rememberReading();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
   $('edit-toggle').textContent=open?'结束调整':'局部调整';$('edit-toggle').setAttribute('aria-pressed',String(open));
   if(open&&!moduleId){const latest=[...(current.localEdits||[])].reverse()[0];if(latest)select(latest.moduleId,latest.assetIds.length===1?latest.assetIds[0]:null,{preserveView:true});}
-  render();selection();
+  fitConversation();render();selection();
   if(open&&!moduleId)setDetailsOpen($('edit-module-picker'),true,false);
   // Resolve layout and restore once, before painting the new mode. A delayed
   // smooth scroll would show the top of the page before returning to the image.
   fitPreview();
+  if(open){const reading=readings.get(conversationId);if(reading)messages.scrollTop=reading.following?messages.scrollHeight:reading.top;updateLatest();}
   if(open){if(innerWidth<=800)window.scrollTo({top:0,behavior:'instant'});}
   else if(restore&&flowStep===3){restorePreviewPosition(position);if(selectedDuringEdit&&moduleId)scrollPreviewTo(moduleId,assetId,{returning:true,onlyIfNeeded:true});}
  }
@@ -73,6 +80,7 @@
   if(m){
    const ids=selectedAssets(),scope=assetId?`第 ${m.props.assetIds.indexOf(assetId)+1} 张`:'整个模块';
    $('edit-selection-title').textContent=moduleName(m)+' · '+scope;
+   $('edit-conversation-target').textContent=moduleName(m)+' · '+scope;
    $('edit-scope-heading').hidden=!m.props.assetIds.length;
    const columns=ids.length>4?3:Math.min(2,Math.max(1,ids.length));
    preview.style.setProperty('--preview-columns',columns);
@@ -86,9 +94,12 @@
    $('edit-scope-description').textContent=assetId?`本次范围：第 ${m.props.assetIds.indexOf(assetId)+1} 张图片及其文字。`:ids.length?`本次范围：整个模块，包含 ${ids.length} 张图片及模块文字。`:'本次范围：此模块的文字，不生成图片。';
   }
   input.placeholder=m?.props.assetIds.length?'例如：背景再浅一点，保留商品和文字':'例如：把标题改成「夏日新作」';
-  const history=(current.localEdits||[]).filter(e=>e.moduleId===moduleId),key=JSON.stringify([moduleId,history,working]);
+  const history=(current.localEdits||[]).filter(e=>e.moduleId===moduleId),content=JSON.stringify(history),key=JSON.stringify([moduleId,history,working]);
   if(key!==renderKey){
-   renderKey=key;const list=$('edit-messages');list.replaceChildren();
+   const nextId=[current.id,moduleId].join(':');
+   rememberReading();const reading=readings.get(nextId)||{top:0,following:true,unread:false};
+   unread=reading.unread||(!reading.following&&content!==reading.content);
+   conversationId=nextId;conversationContent=content;renderKey=key;const list=messages;list.replaceChildren();
    for(const e of history){
     const entry=el('article',undefined,'edit-exchange'),scope=e.assetIds.length===m.props.assetIds.length?'整个模块':e.assetIds.map(id=>'第 '+(m.props.assetIds.indexOf(id)+1)+' 张').join('、');entry.append(el('small',scope,'edit-fee'),el('p',e.instruction,'edit-user'));
     if(e.message)entry.append(el('p',e.message,'edit-assistant'));
@@ -103,7 +114,8 @@
     if(e.status==='applied'&&e.canRestore){const b=button('恢复修改前',()=>action(e,'restore'));b.disabled=working;entry.append(b);}
     list.append(entry);
    }
-   if(history.length)list.scrollTop=list.scrollHeight;
+   if(!history.length)list.append(el('p','回复会显示在这里，可以继续补充调整要求。','edit-history-empty'));
+   list.scrollTop=reading.following?list.scrollHeight:reading.top;updateLatest();rememberReading();
   }
   selection();
  }
@@ -116,7 +128,7 @@
   event.preventDefault();if(sending||busy||exporting||!module()||!input.value.trim())return;
   const instruction=input.value.trim(),assetIds=selectedAssets(),key=JSON.stringify([current.id,moduleId,assetIds,instruction]);
   if(lastAttempt?.key!==key)lastAttempt={key,id:crypto.randomUUID()};
-  sending=true;notice('edit-error','');render();
+  latest();sending=true;notice('edit-error','');render();
   try{
    const state=await api(`/api/runs/${current.id}/edits`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:lastAttempt.id,moduleId,assetIds,instruction})});
    input.value='';drafts.delete(draftKey);lastAttempt=null;show(state);
@@ -131,14 +143,22 @@
   if(!e.repeat&&!$('edit-send').disabled)$('edit-form').requestSubmit();
  };
  $('edit-toggle').onclick=()=>toggle(!open);$('edit-close').onclick=()=>toggle(false);
- window.addEventListener('resize',()=>{if(open)requestAnimationFrame(()=>{render();});});
+ messages.addEventListener('scroll',()=>{if(!open||panel.hidden)return;updateLatest();rememberReading();});$('edit-latest').onclick=latest;
+ function resizeConversation(){
+  if(!open)return;rememberReading();const reading=readings.get(conversationId),previous=parseFloat(panel.style.getPropertyValue('--edit-viewport-height'));fitConversation();
+  if(reading?.following)messages.scrollTop=messages.scrollHeight;updateLatest();
+  const viewport=window.visualViewport,height=viewport?.height||innerHeight;
+  if(height<previous&&document.activeElement===input){const bottom=$('edit-conversation').getBoundingClientRect().bottom,limit=(viewport?.offsetTop||0)+height-12;if(bottom>limit)window.scrollBy({top:bottom-limit,behavior:'instant'});}
+ }
+ window.addEventListener('resize',()=>{if(open)requestAnimationFrame(()=>{resizeConversation();render();});});
+ window.visualViewport?.addEventListener('resize',resizeConversation);
  window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==$('frame').contentWindow||event.data?.type!=='storefront-select'||event.data.runId!==current?.id||!open)return;
   select(event.data.moduleId,event.data.assetId||null);if(innerWidth<=800)panel.scrollIntoView({block:'start',behavior:'smooth'});
  });
  window.studioEdits={select,selection,close:options=>{if(open)toggle(false,options);},position:()=>open?previewPosition:null,isOpen:()=>open,sync(state){
   const changed=state?.id!==runId;
-  if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;previewPosition=null;selectedDuringEdit=false;toggle(false);}
+  if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;previewPosition=null;selectedDuringEdit=false;toggle(false);readings.clear();conversationId=conversationContent='';unread=false;}
   $('edit-toggle').disabled=!state?.plan||state.status!=='ready'||!!state.activeLocalEdit||exporting;
   if(state?.activeLocalEdit&&!open&&changed){const e=state.localEdits?.find(e=>e.id===state.activeLocalEdit);if(e){moduleId=e.moduleId;assetId=e.assetIds.length===1?e.assetIds[0]:null;}toggle(true);}
   render();

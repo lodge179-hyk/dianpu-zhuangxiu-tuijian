@@ -175,6 +175,16 @@ body[data-flow-step="3"] .phone .device-bottom,body[data-flow-step="3"] .phone-p
 .edit-scope-description{font-size:12px;line-height:1.7;min-height:2lh;color:var(--accent);margin-top:12px}.edit-input-label{display:block;font-size:13px;margin-bottom:10px}
 @media(max-width:800px){.edit-selection{padding:14px}.edit-selection .edit-target{min-height:44px}.edit-send-row small{display:none}.edit-send-row{justify-content:flex-end}}
 
+/* Conversation growth stays inside the reader; the composer keeps its place. */
+.edit-conversation{height:min(560px,calc(var(--edit-viewport-height,100dvh) - 24px));display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff}
+.edit-conversation-heading{padding:12px 14px;border-bottom:1px solid var(--line)}.edit-conversation-heading h3{font-size:13px;font-weight:600;margin:0}.edit-conversation-heading span{display:block;font-size:11px;line-height:1.6;min-height:2lh;color:var(--muted)}
+.edit-history{position:relative;min-height:0}.edit-conversation .edit-messages{display:block;height:100%;max-height:none;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin;margin:0;padding:16px 14px 48px}
+.edit-conversation .edit-exchange{margin-bottom:24px}.edit-conversation .edit-exchange:last-child{margin-bottom:0}.edit-conversation .edit-user{margin-left:12px}.edit-conversation .edit-assistant{margin-bottom:10px}.edit-history-empty{font-size:12px;color:var(--muted);padding:10px 0}
+.edit-latest{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);white-space:nowrap;min-height:36px;padding:6px 14px;border-radius:20px;font-size:12px;background:#fff;box-shadow:0 2px 12px #20362b18}.edit-latest[hidden]{display:none}
+.edit-composer{min-height:0;padding:12px 14px;border-top:1px solid var(--line);background:#fff}.edit-composer .edit-input-label{font-size:12px;margin-bottom:6px}.edit-composer #edit-instruction{display:block;height:76px;min-height:0;max-height:none;resize:none}.edit-composer .edit-send-row{margin-top:8px}.edit-composer .edit-fee{margin-top:8px}.edit-composer .edit-failure{max-height:3.4em;overflow:auto;margin-top:8px}
+.edit-composer .edit-send-row small{min-width:0;flex:1}.edit-composer .edit-send-row .primary{flex:none;white-space:nowrap}
+.edit-conversation[data-compact=true] .edit-conversation-heading{padding-top:8px;padding-bottom:6px}.edit-conversation[data-compact=true] .edit-conversation-heading h3{display:none}.edit-conversation[data-compact=true] .edit-composer{padding-top:8px;padding-bottom:8px}.edit-conversation[data-compact=true] #edit-instruction{height:52px}.edit-conversation[data-compact=true] .edit-input-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
 /* Make the choices visible before the generation action, on both layouts. */
 #flow-direction .category-field{padding:18px 20px;border:1px solid #dce7df;border-radius:14px;background:#f5f8f4}
 #flow-direction #category-label{font-size:13px;font-weight:600}
