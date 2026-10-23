@@ -130,7 +130,7 @@ body.is-editing .workspace{grid-template-columns:minmax(0,440px) minmax(0,1fr);m
  .module-options{grid-template-columns:repeat(2,minmax(0,1fr))}.module-option{padding:12px 8px}.module-option small{font-size:11px}
  .design-fields{grid-template-columns:minmax(0,1fr) 100px;gap:16px}.module-heading small{max-width:calc(100vw - 135px)}
  body[data-flow-step="3"] #preview-heading{text-align:left;margin-bottom:24px}.result-panel{margin:0}
- body[data-flow-step="3"]{--handset-width:clamp(180px,calc((100dvh - 310px)*.473684),320px)}
+ body[data-flow-step="3"]{--handset-width:min(380px,100%)}
  .phone.device{width:var(--handset-width);max-width:100%;margin:auto;display:flex;border:6px solid #303735;border-radius:36px;box-shadow:0 0 0 1px #a6aeaa,0 12px 32px #263e2c0c;flex:none;overflow:hidden}
  .phone .preview-canvas{height:auto;max-height:none;min-height:0;overflow:auto}
  #preview-stage{margin:0 auto}.preview-workspace{display:block}
@@ -153,13 +153,26 @@ body[data-flow-step="3"] .phone .device-bottom,body[data-flow-step="3"] .phone-p
  html{scrollbar-gutter:stable}
  /* The preview keeps the same grid area and geometry in both modes. The
     editor uses the free space to its left without moving the phone. */
- body[data-flow-step="3"]:not(.is-editing) .workspace,body[data-flow-step="3"].is-editing .workspace{grid-template-columns:minmax(0,1fr);max-width:1120px;padding:24px 28px;gap:0;--handset-width:clamp(236px,calc((100dvh - 400px)*.473684),360px);overflow-anchor:none}
+ body[data-flow-step="3"]:not(.is-editing) .workspace,body[data-flow-step="3"].is-editing .workspace{grid-template-columns:minmax(0,1fr);max-width:1120px;padding:16px 28px 24px;gap:0;--handset-width:clamp(300px,32vw,380px);overflow-anchor:none}
  body[data-flow-step="3"] .result-panel{grid-area:1/1;min-width:0;width:100%;align-self:start}
  body[data-flow-step="3"] .editor{grid-area:1/1;align-self:start;position:relative;z-index:1;width:calc((100% - var(--handset-width))/2 - 24px);padding:0;min-width:0}
- body[data-flow-step="3"] .phone{width:var(--handset-width);flex:none}
- body[data-flow-step="3"] .download-actions{width:var(--handset-width)}
+ body[data-flow-step="3"] .phone{width:var(--handset-width);max-width:100%;flex:none}
+ body[data-flow-step="3"] .download-actions{position:sticky;bottom:16px;z-index:3;width:var(--handset-width);max-width:100%;padding:8px;background:#fffffff5;border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 24px #263e2c0c;backdrop-filter:blur(10px)}
  body[data-flow-step="3"] #preview-heading .eyebrow{display:none}
  body[data-flow-step="3"] #preview-heading{margin-bottom:20px}
+}
+
+/* Readable artwork takes priority over fitting the entire handset on one screen.
+   Its width is shared by the loading state and the editor's preview anchor. */
+body[data-flow-step="3"] .phone-placeholder{max-width:100%}
+body[data-flow-step="3"] .flow-nav{margin-top:20px}
+body[data-flow-step="3"] #preview-heading{margin-bottom:16px}
+body[data-flow-step="3"] #preview-heading .eyebrow{display:none}
+body[data-flow-step="3"] #preview-heading h2{font-size:20px;line-height:1.5}
+body[data-flow-step="3"] #preview-guidance{min-height:1lh;margin-top:6px;font-size:12px}
+@media(max-width:800px){
+ body[data-flow-step="3"] .flow-nav{margin-top:12px}
+ body[data-flow-step="3"]:not(.is-editing) .workspace{padding-top:20px}
 }
 
 /* Keep the selected artwork and its scope next to the request composer. */

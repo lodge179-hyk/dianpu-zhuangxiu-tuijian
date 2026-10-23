@@ -333,15 +333,17 @@ function scrollPreviewTo(id,assetId=null,{returning=false,onlyIfNeeded=false}={}
  const scale=Math.min(483,$('preview-canvas').clientWidth)/483,rect=target.getBoundingClientRect();
  const top=(rect.top+$('frame').contentWindow.scrollY)*scale;
  const behavior=returning||reduceMotion.matches?'instant':'smooth';
+ const actions=$('download-actions').getBoundingClientRect();
+ const usableBottom=actions.height&&actions.top<innerHeight&&actions.bottom>0?Math.min(innerHeight,actions.top):innerHeight;
  if(onlyIfNeeded){
   const viewTop=Math.max(innerWidth<=800?document.querySelector('.flow-nav').offsetHeight+16:0,$('preview-canvas').getBoundingClientRect().top);
-  const viewBottom=Math.min(innerHeight-(innerWidth<=800?$('download-actions').offsetHeight:0),$('preview-canvas').getBoundingClientRect().bottom);
+  const viewBottom=Math.min(usableBottom-12,$('preview-canvas').getBoundingClientRect().bottom);
   const screenTop=$('preview-stage').getBoundingClientRect().top+top;
   if(Math.min(viewBottom,screenTop+rect.height*scale)-Math.max(viewTop,screenTop)>Math.min(40,rect.height*scale/2))return;
  }
  $('preview-canvas').scrollTo({top,behavior});
  if(returning){
-  const limit=innerWidth<=800?document.querySelector('.flow-nav').offsetHeight+16:16,bottom=innerHeight-(innerWidth<=800?$('download-actions').offsetHeight:0)-16;
+  const limit=innerWidth<=800?document.querySelector('.flow-nav').offsetHeight+16:16,bottom=usableBottom-16;
   const screenTop=$('preview-stage').getBoundingClientRect().top+top,screenBottom=screenTop+rect.height*scale;
   if(screenTop<limit||screenBottom>bottom)window.scrollBy({top:screenTop<limit?screenTop-limit:Math.min(screenBottom-bottom,screenTop-limit),behavior});
  }
