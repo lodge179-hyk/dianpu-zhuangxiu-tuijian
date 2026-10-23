@@ -103,7 +103,7 @@ async function handle(req, res) {
     }
     if(req.method==='GET' && pathname==='/api/runs'){
       const runs=[];
-      for(const id of fs.readdirSync(root)){if(!/^[a-f0-9-]{36}$/.test(id))continue;try{const state=load(id);runs.push({id,createdAt:state.createdAt,name:state.plan?.shop.name||state.visualProfile?.studio?.options.shopName||'未完成方案',status:state.status});}catch{}}
+      for(const id of fs.readdirSync(root)){if(!/^[a-f0-9-]{36}$/.test(id))continue;try{const state=load(id);runs.push({id,createdAt:state.createdAt,name:state.plan?.shop.name||state.visualProfile?.studio?.options.shopName||'未完成方案',status:state.status,complete:state.status==='ready'&&!state.generationError&&!!state.plan?.assets.length&&state.plan.assets.every(a=>state.filledAssets?.includes(a.id))});}catch{}}
       return json(res,200,runs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20));
     }
     if (req.method === 'GET' && pathname === '/api/config') { credentials.ensure(req, res); return json(res, 200, { ...publicSettings(), ...limits, maxGenerationBatches: 10, studio:publicStudio(), timing:require('./generation-timing.cjs').timingProfile(root) }); }
@@ -202,12 +202,15 @@ async function handle(req, res) {
       if (!publicSettings().configured) return json(res, 503, { error: '请先在“我的密钥”中连接百炼与火山方舟，再继续生成。未发起调用。' });
       const state = load(id);
       if (state.status !== 'ready' || state.plan?.imageMode !== 'category-inspired') throw Error('只有新商品截图流程的已规划任务可以继续生图。');
-      if (state.plan.assets.every(a => state.filledAssets.includes(a.id))) return json(res, 200, state);
+      if (!state.generationError&&state.plan.assets.every(a => state.filledAssets.includes(a.id))) return json(res, 200, state);
       const request = /^application\/json/.test(req.headers['content-type'] || '') ? JSON.parse((await body(req, 4096)).toString('utf8')) : {};
       if (request.regenerate !== undefined && typeof request.regenerate !== 'boolean') throw Error('重新生图选项无效');
-      locks.add(id); planning = true; state.status = 'generating'; delete state.generationError; save(folderFor(id), state);
+      if (request.acknowledgeUncertain !== undefined && typeof request.acknowledgeUncertain !== 'boolean') throw Error('重新请求选项无效');
+      if (request.continueOthers !== undefined && typeof request.continueOthers !== 'boolean') throw Error('继续生成选项无效');
+      try{require('./image-failure.cjs').assertContinuation(folderFor(id),state,request);}catch(error){return json(res,409,{error:safeError(error)});}
+      locks.add(id); planning = true; state.status = 'generating'; save(folderFor(id), state);
       json(res, 202, state);
-      void generateRemaining({ id, folder: folderFor(id), state }, save, { regenerate: request.regenerate === true }).catch(error => { state.status = 'ready'; state.generationError = safeError(error); save(folderFor(id), state); }).finally(() => { locks.delete(id); planning = false; });
+      void generateRemaining({ id, folder: folderFor(id), state }, save, { regenerate: request.regenerate === true, acknowledgeUncertain:request.acknowledgeUncertain===true, continueOthers:request.continueOthers===true }).catch(error => { state.status = 'ready'; state.generationError = safeError(error); save(folderFor(id), state); }).finally(() => { locks.delete(id); planning = false; });
       return;
     }
     const editMatch=pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/edits(?:\/([a-f0-9-]{36})\/(apply|restore))?$/);
@@ -239,7 +242,7 @@ async function handle(req, res) {
     const runMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})$/);
     if (req.method === 'GET' && runMatch) {
       const id = runMatch[1], state = load(id);
-      return json(res, 200, { ...state, canResumeResearch: !!cachedResearch({ id, folder: folderFor(id), state }) });
+      return json(res, 200, { ...state, remainingIndependent:state.status==='ready'?require('./image-failure.cjs').remainingIndependent(folderFor(id),state).length:0, imageRecovery:state.status==='ready'?require('./image-failure.cjs').recoveryInfo(folderFor(id),state):null, canResumeResearch: !!cachedResearch({ id, folder: folderFor(id), state }) });
     }
     const downloadMatch = pathname.match(/^\/api\/runs\/([a-f0-9-]{36})\/download\/(shop\.png|materials\.zip)$/);
     if (['GET', 'POST'].includes(req.method) && downloadMatch) {
@@ -284,10 +287,10 @@ async function handle(req, res) {
         state.importedBatches = [...new Set([...state.importedBatches, batchId])];
         state.cropReports = { ...(state.cropReports || {}), [batchId]: report };
         state.assetRevisions={...state.assetRevisions,...Object.fromEntries(report.crops.map(c=>[c.assetId,Date.now()]))};
-        delete state.generationError;
-        if (state.generationFailure?.batchId === batchId) delete state.generationFailure;
-        if (state.workflow) state.workflow = { ...state.workflow, stage: state.plan.assets.every(a => state.filledAssets.includes(a.id)) ? 'complete' : 'planned', label: '已手动填入素材' };
-        return json(res, 200, finish({ id, folder, state }, compose(folder, state.plan, { visualProfile: visualProfileFor(state) })));
+        const compiled=compose(folder, state.plan, { visualProfile: visualProfileFor(state) });
+        state.generationIssues=(state.generationIssues||(state.generationFailure?[{...state.generationFailure,message:state.generationError}]:[])).filter(i=>i.batchId!==batchId);
+        finish({ id, folder, state }, compiled);
+        return json(res, 200, require('./product-workflow.cjs').finishGeneration({id,folder,state},save));
       } finally { locks.delete(id); }
     }
     const fileMatch = pathname.match(/^\/runs\/([a-f0-9-]{36})\/(shop\.html|input\.jpg|input-[1-6]\.jpg|plan\.json|recognition\.json|style-research\.json|search-sources\.json|generation-batches\.json|[a-z][a-z0-9_-]*-(?:prompt\.txt|source\.png|crop-report\.json)|assets\/[a-z][a-z0-9_-]*\.png)$/);

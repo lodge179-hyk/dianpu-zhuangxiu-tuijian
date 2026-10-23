@@ -42,7 +42,7 @@ async function editImage(run,folder,change,{fetcher=fetch,onRequest=()=>{}}={}){
   try{response=await fetcher(c.endpoint,{method:'POST',headers:{Authorization:`Bearer ${c.key}`,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(600000)});record.httpStatus=response.status;data=await response.json();}
   catch{record.status='transport-unknown';record.durationMs=Date.now()-start;writeJson(folder,audit,record);throw Error('图片修改连接中断或响应未完整取得，结果与费用待确认；原图保留，没有自动重试。');}
   record.durationMs=Date.now()-start;
-  if(!response.ok||data?.error){record.status='failed';record.code=String(data?.error?.code||'').slice(0,100);writeJson(folder,audit,record);throw Error(`图片修改返回 HTTP ${response.status}；原图保留，没有自动重试。`);}
+  if(!response.ok||data?.error||data?.data?.[0]?.error){const detail=data?.error||data?.data?.[0]?.error||data;record.status='failed';record.code=String(detail?.code||'').slice(0,100);writeJson(folder,audit,record);const error=require('./image-failure.cjs').responseError(response.status,record.code);error.message=error.imageFailure.category==='policy'?'图片修改未通过服务内容审核，原图保持不变。请检查修改要求与素材，没有自动重试。':error.message+' 原图保持不变。';throw error;}
   const part=data?.data?.[0];
   if(!part?.b64_json&&!part?.url){record.status='invalid-response';writeJson(folder,audit,record);throw Error('图片服务未返回可用图片；原图保留，没有自动重试。');}
   writeJson(folder,stage+'-image.json',{provider:'volcengine',url:part.b64_json?'data:image/png;base64,'+part.b64_json:part.url,receivedAt:new Date().toISOString()});

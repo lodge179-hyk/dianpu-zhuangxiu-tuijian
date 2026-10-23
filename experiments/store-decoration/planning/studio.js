@@ -255,7 +255,7 @@ async function recentRuns(){
   recentItems=await api('/api/runs');const list=$('recent-options');list.replaceChildren();
   for(const [i,run]of recentItems.entries()){
    const item=el('div',undefined,'category-option recent-option');item.id='recent-'+run.id;item.dataset.value=run.id;item.setAttribute('role','option');item.setAttribute('aria-selected',String(run.id===current?.id));
-   item.append(el('span',run.name),el('small',new Date(run.createdAt).toLocaleDateString('zh-CN')));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseRecent(i);list.append(item);
+   item.append(el('span',run.name),el('small',(run.complete?'已完成 · ':run.status==='ready'?'未完成 · ':'')+new Date(run.createdAt).toLocaleDateString('zh-CN')));item.onmousedown=e=>e.preventDefault();item.onclick=()=>chooseRecent(i);list.append(item);
   }
   if(!recentItems.length)list.append(el('p','还没有作品','recent-empty'));
  }catch{/* History availability does not block the current design. */}
@@ -372,11 +372,20 @@ function show(state,{navigate=false}={}){
  $('recovery').replaceChildren();$('recovery-note').textContent='';status('');lock(pending||!!state.activeLocalEdit);if(state.activeLocalEdit)$('result-badge').textContent='局部调整中';
  if(state.status==='failed'){status(state.error||'创作未完成，已保存现有资料。',true);if(state.canResumeResearch)recovery('从未完成步骤继续','/api/runs/'+state.id+'/resume');$('recovery-note').textContent='继续使用本任务保存的设置。若要改风格或模块，请返回「设计方向」。';}
  if(state.status==='needs-input'){status(state.workflow?.label||'请补充更清楚的商品图片。',true);$('recovery-note').textContent='返回「商品图片」补充图片后，再生成新方案。';}
- if(state.status==='ready'&&total>filled){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');
+ if(state.status==='ready'&&(total>filled||state.generationError)){if(state.generationError)status(state.generationError,true);else status(filled?'已保存完成的图片。':'整页设计已就绪，等待开始生成图片。');
+  if(state.generationError&&state.remainingIndependent){recovery('继续其余图片','/api/runs/'+state.id+'/generate',{continueOthers:true});$('status').textContent='已保存完成部分，其余图片可以继续';}
   if(state.generationFailure?.kind==='crop'){$('status').textContent='图片已保存，等待恢复排版';recovery('恢复已有图片','/api/runs/'+state.id+'/recover-images');$('recovery-note').textContent='识别保存的画面并组装，不重新生图。';
    if(state.cropRecoveryRequests>0){const redo=recovery('重新生成这一部分','/api/runs/'+state.id+'/generate',{regenerate:true});redo.className='text-button';redo.title='重新调用图片生成，仅处理未完成批次，已有图片保留';}
   }
-  else if(state.generationFailure?.kind!=='budget'){recovery(filled?'继续未完成素材':'开始生成图片','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='已有结果会保留。';}
+  else if(state.generationFailure?.kind==='assembly'){$('status').textContent='图片已保存，等待恢复页面';recovery('恢复页面','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent='使用已保存图片重新组装页面，不重新生图。';}
+  else if(state.imageRecovery){
+   const info=state.imageRecovery;if(!state.remainingIndependent)$('status').textContent=info.title;
+   $('recovery-note').textContent=`已保存 ${filled} / ${total} 张图片。`+(state.remainingIndependent?'将跳过待处理部分，继续其余独立图片。':info.retry==='blocked'?'这次请求不会原样重发，可返回检查设计与参考素材。':info.retry==='confirm'?'上次结果与计费未确认，重新请求可能再次计费。':info.message);
+   if(info.retry==='blocked'){const back=el('button','返回设计方向',state.remainingIndependent?'text-button':'primary');back.type='button';back.onclick=()=>goFlow(2);$('recovery').append(back);}
+   else if(!state.remainingIndependent)recovery(info.retry==='confirm'?'确认重新请求':'继续未完成图片','/api/runs/'+state.id+'/generate',{regenerate:false,...(info.retry==='confirm'?{acknowledgeUncertain:true}:{})});
+   const browse=el('button','查看已有作品','text-button');browse.type='button';browse.onclick=async()=>{await recentRuns();$('recent-runs').scrollIntoView({block:'nearest',behavior:'smooth'});openRecent();$('recent-runs').focus({preventScroll:true});};$('recovery').append(browse);
+  }
+  else if(state.generationFailure?.kind!=='budget'){recovery(state.generationFailure?.kind==='download'?'恢复已生成图片':filled?'继续未完成素材':'开始生成图片','/api/runs/'+state.id+'/generate',{regenerate:false});$('recovery-note').textContent=state.generationFailure?.kind==='download'?'优先读取已保存的图片结果，不重新生成这张图。恢复后继续剩余图片。':'已有结果会保留。';}
  }
  const preview=!!state.preview&&!!state.layout;visible('preview-panel',preview);visible('empty-preview',!preview);$('empty-preview').dataset.loading=String(pending);visible('empty-hint',!pending);$('empty-preview').querySelector('[role=img]').setAttribute('aria-label',pending?'正在规划店铺布局':'店铺布局预览占位，尚未生成方案');
  if(preview){$('frame').style.height=Math.ceil(state.layout.height)+'px';const key=state.id+':'+state.plan.modules.map(m=>m.id).join(',')+':'+(state.renderRevision||0);if(key!==previewKey){previewKey=key;$('frame').src=state.preview+'?v='+encodeURIComponent(key);}else updatePreview();requestAnimationFrame(fitPreview);}

@@ -121,48 +121,73 @@ function compile(run) {
   Object.assign(run.state, compiled, { preview: `/runs/${run.id}/shop.html` });
   writeJson(run.folder, 'plan.json', run.state.plan);
 }
-async function generateRemaining(run, save, { fetcher, regenerate = false } = {}) {
-  run.state.status = 'generating'; delete run.state.generationError;
-  run.state.generationKind='images';
-  let activeBatch, phase = 'generation';
-  try {
-    for (const batch of run.state.batches) {
-      if (batch.rows.flat().every(id => run.state.filledAssets.includes(id))) continue;
-      activeBatch = batch.id; phase = 'generation';
-      run.state.generationActiveBatchId=batch.id;run.state.generationBatchStartedAt=new Date().toISOString();
-      setStage(run, 'generating', `正在生成 ${batch.id}，完成后自动裁剪组装`, save);
-      run.state.generationAttempts ||= {};
-      let attempt = run.state.generationAttempts[batch.id] || 0;
-      let bytes = regenerate ? null : await recoverSheet(run.folder, batch, attempt, { fetcher });
-      if (!bytes) {
-        attempt++; run.state.generationAttempts[batch.id] = attempt;
-        save(run.folder, run.state);
-        const remainingBatches=run.state.batches.filter(b=>!b.rows.flat().every(id=>run.state.filledAssets.includes(id))
-          && (regenerate || !fs.existsSync(path.join(run.folder,`${b.id}-attempt-${run.state.generationAttempts[b.id]||0}-image.json`)))).length;
-        bytes = await generateSheet(run.folder, run.state.plan, batch, attempt, { fetcher, remainingBatches:Math.max(1,remainingBatches),
-          onRequest:()=>{run.state.imageGenerationCallsByThisTool=(run.state.imageGenerationCallsByThisTool||0)+1;
-            run.state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);save(run.folder,run.state);} });
-      }
-      run.state.generatedSheets = { ...(run.state.generatedSheets || {}), [batch.id]: attempt };
-      setStage(run, 'cropping', `正在裁剪并填入 ${batch.id}`, save);
-      phase = 'crop';
-      const report = await require('./sheet-recovery.cjs').cropWithRecovery(bytes, run.state.plan, batch, run.folder, {fetcher,
-        onRecovery:()=>{run.state.cropRecoveryRequests=(run.state.cropRecoveryRequests||0)+1;setStage(run,'cropping','正在识别已保存总图的画面与文案，不重新生图',save);}});
-      run.state.filledAssets = [...new Set([...run.state.filledAssets, ...report.crops.map(c => c.assetId)])];
-      run.state.importedBatches = [...new Set([...run.state.importedBatches, batch.id])];
-      run.state.cropReports = { ...(run.state.cropReports || {}), [batch.id]: report };
-      compile(run); save(run.folder, run.state);
-    }
-    delete run.state.generationFailure;
-    run.state.status = 'ready'; setStage(run, 'complete', '素材已组装完成，等待你验证效果', save);
-  } catch (error) {
-    run.state.status = 'ready'; run.state.generationError = redact(error.message).slice(0, 600);
-    run.state.generationFailure = { batchId: activeBatch, kind: error.phase || phase };
-    setStage(run, 'generation-failed', '本次生图或裁剪未完成，已保留成功素材；没有自动重试', save);
+function assembleSaved(run) {
+ // Assembly is local and idempotent. Retry once without requesting new images.
+ try { compile(run); } catch { compile(run); }
+}
+function finishGeneration(run,save,priority){
+ const state=run.state,filled=b=>b.rows.flat().every(id=>state.filledAssets.includes(id));
+ state.generationIssues=(state.generationIssues||[]).filter(i=>i.kind==='assembly'||state.batches.some(b=>b.id===i.batchId&&!filled(b)));
+ state.generationDeferredBatches=state.generationIssues.map(i=>i.batchId);state.status='ready';
+ const issue=state.generationIssues.find(i=>i.batchId===priority)||state.generationIssues[0];
+ if(issue){state.generationFailure={batchId:issue.batchId,kind:issue.kind};state.generationError=issue.message;setStage(run,'generation-failed',issue.kind==='assembly'?'图片已保存，页面待恢复':'已保存当前进度，仍有图片待处理',save);}
+ else {delete state.generationFailure;delete state.generationError;setStage(run,state.batches.every(filled)?'complete':'planned','素材已保存',save);}
+ state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);save(run.folder,state);return state;
+}
+async function generateRemaining(run, save, { fetcher, regenerate = false, acknowledgeUncertain = false, continueOthers = false, retryDelayMs = 1500 } = {}) {
+ const failures=require('./image-failure.cjs'),state=run.state;
+ failures.assertContinuation(run.folder,state,{acknowledgeUncertain});
+ const issues=new Map((state.generationIssues||(state.generationFailure?[{...state.generationFailure,message:state.generationError}]:[])).map(i=>[i.batchId,i]));
+ const priorFailure=state.generationFailure?.batchId;state.status='generating';state.generationKind='images';delete state.generationError;
+ state.generationAttempts||={};state.automaticImageRetries||={};let stopAt;
+ const remember=issue=>{issues.set(issue.batchId,issue);state.generationIssues=[...issues.values()];state.generationDeferredBatches=[...issues.keys()];save(run.folder,state);};
+ const remaining=forceId=>Math.max(1,state.batches.filter(b=>!b.rows.flat().every(id=>state.filledAssets.includes(id))&&!issues.has(b.id)&&(b.id===forceId||!fs.existsSync(path.join(run.folder,`${b.id}-attempt-${state.generationAttempts[b.id]||0}-image.json`)))).length);
+ for(const batch of [...state.batches]){
+  if(batch.rows.flat().every(id=>state.filledAssets.includes(id))){
+   if(issues.get(batch.id)?.kind==='assembly'){
+    try{assembleSaved(run);}catch(error){remember({batchId:batch.id,kind:'assembly',message:redact(error.message).slice(0,600)});stopAt=batch.id;break;}
+   }
+   issues.delete(batch.id);continue;
   }
-  run.state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);
-  save(run.folder,run.state);
-  return run.state;
+  if(continueOthers&&issues.has(batch.id))continue;
+  const previous=failures.batchFailure(run.folder,state,batch);
+  if(previous&&(previous.retry==='blocked'||previous.retry==='confirm'&&!acknowledgeUncertain)){remember({batchId:batch.id,kind:'generation',message:previous.message,category:previous.category});continue;}
+  if(batch.referenceBatchId&&!fs.existsSync(path.join(run.folder,batch.referenceBatchId+'-source.png'))){remember({batchId:batch.id,kind:'dependency',message:'前置参考图片尚未完成，本部分暂时保留，其他独立图片继续。'});continue;}
+  issues.delete(batch.id);state.generationIssues=[...issues.values()];state.generationDeferredBatches=[...issues.keys()];
+  let forceNew=regenerate&&(!priorFailure||priorFailure===batch.id),downloadRetry=0;
+  while(true){
+   let phase='generation',attempt=state.generationAttempts[batch.id]||0;
+   try{
+    state.generationActiveBatchId=batch.id;state.generationBatchStartedAt=new Date().toISOString();
+    setStage(run,'generating','正在生成图片，完成后自动组装',save);
+    let bytes=forceNew?null:await recoverSheet(run.folder,batch,attempt,{fetcher});
+    if(!bytes){
+     attempt++;state.generationAttempts[batch.id]=attempt;save(run.folder,state);
+     bytes=await generateSheet(run.folder,state.plan,batch,attempt,{fetcher,remainingBatches:remaining(),onRequest:()=>{state.imageGenerationCallsByThisTool=(state.imageGenerationCallsByThisTool||0)+1;state.imageBudget=require('./image-budget.cjs').readBudget(run.folder);save(run.folder,state);}});
+    }
+    forceNew=false;state.generatedSheets={...state.generatedSheets,[batch.id]:attempt};phase='crop';setStage(run,'cropping','正在排版与填入图片',save);
+    const report=await require('./sheet-recovery.cjs').cropWithRecovery(bytes,state.plan,batch,run.folder,{fetcher,onRecovery:()=>{state.cropRecoveryRequests=(state.cropRecoveryRequests||0)+1;setStage(run,'cropping','正在自动整理已保存图片',save);}});
+    state.filledAssets=[...new Set([...state.filledAssets,...report.crops.map(c=>c.assetId)])];state.importedBatches=[...new Set([...(state.importedBatches||[]),batch.id])];state.cropReports={...state.cropReports,[batch.id]:report};
+    phase='assembly';assembleSaved(run);save(run.folder,state);break;
+   }catch(error){
+    const kind=error.phase||phase,info=error.imageFailure||failures.batchFailure(run.folder,state,batch);
+    // Download retry reads the saved result; it cannot create or charge for a new image.
+    if(kind==='download'&&downloadRetry++===0){forceNew=false;setStage(run,'generating','正在自动恢复已生成图片',save);continue;}
+    // At most one additional image request per batch across refreshes/restarts.
+    // Policy rejections and unknown billing outcomes never enter this path.
+    const layoutFailure=kind==='crop'&&/画面|比例|分隔|区域|裁剪/.test(error.message)&&!/HTTP|连接|超时|密钥|权限|余额|配额|JSON|响应/.test(error.message);
+    let retry=(layoutFailure||info?.retry==='later')&&(state.automaticImageRetries[batch.id]||0)<1;
+    if(retry){try{const settings=JSON.parse(fs.readFileSync(path.join(run.folder,`${batch.id}-attempt-${attempt}-settings.json`),'utf8'));require('./image-budget.cjs').allocateRequest(run.folder,state.plan,batch,settings.inputImageCount??10,remaining(batch.id));}catch{retry=false;}}
+    if(retry){state.automaticImageRetries[batch.id]=(state.automaticImageRetries[batch.id]||0)+1;forceNew=true;setStage(run,'generating',kind==='crop'?'正在自动重新制作这部分图片':'图片服务暂时繁忙，正在自动重试一次',save);if(kind!=='crop')await new Promise(resolve=>setTimeout(resolve,retryDelayMs));continue;}
+    const retryNote=info?.retry==='later'&&state.automaticImageRetries[batch.id]?' 已自动重试一次，暂未恢复。':'';
+    remember({batchId:batch.id,kind,message:redact(error.message+retryNote).slice(0,600),...(info?{category:info.category}:{})});
+    if(!['crop','download'].includes(kind)&&info?.category!=='policy')stopAt=batch.id;
+    break;
+   }
+  }
+  if(stopAt)break;
+ }
+ state.generationIssues=[...issues.values()];return finishGeneration(run,save,stopAt);
 }
 async function recoverSavedBatch(run,save,{fetcher}={}){
  const batch=run.state.batches.find(b=>b.id===run.state.generationFailure?.batchId);
@@ -171,15 +196,19 @@ async function recoverSavedBatch(run,save,{fetcher}={}){
  const source=path.join(run.folder,`${batch.id}-attempt-${attempt}-source.png`);
  if(!fs.existsSync(source))throw Error('尚未保存完整总图，无法仅恢复裁剪。');
  run.state.status='generating';run.state.generationKind='restore';setStage(run,'cropping','正在恢复已保存图片，不重新生图',save);
+ let phase='crop';
  try{
   const report=await require('./sheet-recovery.cjs').cropWithRecovery(fs.readFileSync(source),run.state.plan,batch,run.folder,{fetcher,onRecovery:()=>{run.state.cropRecoveryRequests=(run.state.cropRecoveryRequests||0)+1;save(run.folder,run.state);}});
   run.state.filledAssets=[...new Set([...run.state.filledAssets,...report.crops.map(c=>c.assetId)])];
   run.state.importedBatches=[...new Set([...run.state.importedBatches,batch.id])];
   run.state.cropReports={...run.state.cropReports,[batch.id]:report};
   run.state.assetRevisions={...run.state.assetRevisions,...Object.fromEntries(report.crops.map(c=>[c.assetId,Date.now()]))};
-  compile(run);delete run.state.generationError;delete run.state.generationFailure;
-  run.state.status='ready';setStage(run,run.state.plan.assets.every(a=>run.state.filledAssets.includes(a.id))?'complete':'planned','已恢复保存的素材',save);
- }catch(error){run.state.status='ready';run.state.generationError=redact(error.message).slice(0,600);setStage(run,'generation-failed','总图已保存，恢复尚未完成',save);}
+  phase='assembly';assembleSaved(run);
+  run.state.generationIssues=(run.state.generationIssues||[]).filter(i=>i.batchId!==batch.id);finishGeneration(run,save);
+ }catch(error){
+  run.state.generationIssues=[...(run.state.generationIssues||[]).filter(i=>i.batchId!==batch.id),{batchId:batch.id,kind:phase,message:redact(error.message).slice(0,600)}];
+  finishGeneration(run,save,batch.id);
+ }
  return run.state;
 }
 async function productWorkflow(run, images, save, { fetcher, generate = true } = {}) {
@@ -302,4 +331,4 @@ async function selectStyleAndDesign(run, prepared, sources, save, { fetcher, gen
   if (generate) return generateRemaining(run, save, { fetcher });
   return run.state;
 }
-module.exports = { limits, recognitionSchema, researchSchema, designSchema, recognitionPrompt, searchPrompt, researchPrompt, designPrompt, validateRecognition, validateResearch, sourceChoices, cachedResearch, savedStyle, resumeResearch, applyDesign, prepareInputs, productWorkflow, generateRemaining, recoverSavedBatch };
+module.exports = { limits, recognitionSchema, researchSchema, designSchema, recognitionPrompt, searchPrompt, researchPrompt, designPrompt, validateRecognition, validateResearch, sourceChoices, cachedResearch, savedStyle, resumeResearch, applyDesign, prepareInputs, productWorkflow, generateRemaining, recoverSavedBatch, finishGeneration };

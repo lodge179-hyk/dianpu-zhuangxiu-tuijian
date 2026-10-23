@@ -115,13 +115,13 @@ test('web references must be real search records, not model-written URLs', async
   let fetched = false; await assert.rejects(imageBytes('https://untrusted.example.com/image.png', async () => { fetched = true; }), /未下载/); assert.equal(fetched, false);
 });
 
-test('second batch failure preserves the first batch; explicit continuation generates only the missing batch', async t => {
+test('a temporary second batch failure is retried once while preserving the first batch', async t => {
   const run = workspace(t), mock = mockProvider(run, { categories: ['耳机', '键盘', '鼠标', '音箱', '相机'], failImage: 2 });
   await productWorkflow(run, [await screenshot()], save, mock);
-  assert.equal(run.state.workflow.stage, 'generation-failed'); assert.equal(run.state.batches.length, 2);
-  assert.equal(mock.calls.length, 7); assert.equal(run.state.imageGenerationCallsByThisTool, 2);
+  assert.equal(run.state.workflow.stage, 'complete'); assert.equal(run.state.batches.length, 2);
+  assert.equal(mock.calls.length, 8); assert.equal(run.state.imageGenerationCallsByThisTool, 3);
   const first = run.state.batches[0], preserved = fs.readFileSync(path.join(run.folder, 'assets', first.rows[0][0] + '.png'));
-  assert.deepEqual(run.state.filledAssets, first.rows.flat()); assert.ok(!run.state.generationError.includes('test-secret'));
+  assert.equal(run.state.filledAssets.length,run.state.plan.assets.length); assert.equal(run.state.generationError,undefined);
   await generateRemaining(run, save, mock);
   assert.equal(mock.calls.length, 8); assert.equal(run.state.workflow.stage, 'complete');
   assert.deepEqual(run.state.generationAttempts, { [first.id]: 1, [run.state.batches[1].id]: 2 });
@@ -130,12 +130,12 @@ test('second batch failure preserves the first batch; explicit continuation gene
   await generateRemaining(run, save, mock); assert.equal(mock.calls.length, 8);
 });
 
-test('a malformed generated sheet is retained for review and never automatically regenerated', async t => {
+test('a malformed generated sheet receives one bounded regeneration and both originals are retained', async t => {
   const run = workspace(t), mock = mockProvider(run, { badSheet: true });
   await productWorkflow(run, [await screenshot()], save, mock);
   assert.equal(run.state.workflow.stage, 'generation-failed'); assert.equal(run.state.filledAssets.length, 0);
-  const id = run.state.batches[0].id; assert.equal(run.state.generatedSheets[id], 1);
-  assert.ok(fs.existsSync(path.join(run.folder, id + '-attempt-1-source.png'))); assert.equal(mock.calls.length, 6);
+  const id = run.state.batches[0].id; assert.equal(run.state.generatedSheets[id], 2);assert.equal(run.state.automaticImageRetries[id],1);
+  for(const attempt of [1,2])assert.ok(fs.existsSync(path.join(run.folder, id + '-attempt-'+attempt+'-source.png'))); assert.equal(mock.calls.length, 7);
 });
 
 test('source selection retains later results, deduplicates valid citations and rejects invented IDs or URLs', t => {
@@ -298,21 +298,21 @@ test('transient image download failure resumes the saved URL without regeneratin
     return new Response(JSON.stringify(body));
   };
   await productWorkflow(run, [await screenshot()], save, { fetcher });
-  assert.equal(run.state.generationFailure.kind, 'download'); assert.equal(generations, 1);
+  assert.equal(run.state.generationFailure, undefined); assert.equal(generations, 1);assert.equal(run.state.workflow.stage,'complete');
   await generateRemaining(run, save, { fetcher });
   assert.equal(run.state.workflow.stage, 'complete'); assert.equal(generations, 1); assert.equal(downloads, 2);
   assert.equal(run.state.imageGenerationCallsByThisTool, 1);
 });
 
-test('bad grid continuation uses saved sheet; only explicit regeneration requests another image', async t => {
+test('bad grid continuation reuses the saved sheet after the one automatic regeneration is exhausted', async t => {
   const run = workspace(t), bad = mockProvider(run, { badSheet: true });
   await productWorkflow(run, [await screenshot()], save, bad);
   const before = run.state.plan.assets.map(a => fs.readFileSync(path.join(run.folder, 'assets', a.id + '.png')));
   await generateRemaining(run, save, bad);
-  assert.equal(bad.calls.length, 6); assert.equal(run.state.generationFailure.kind, 'crop');
+  assert.equal(bad.calls.length, 7); assert.equal(run.state.generationFailure.kind, 'crop');
   run.state.plan.assets.forEach((a, i) => assert.deepEqual(fs.readFileSync(path.join(run.folder, 'assets', a.id + '.png')), before[i]));
   const good = mockProvider(run); await generateRemaining(run, save, { ...good, regenerate: true });
-  assert.equal(good.calls.length, 1); assert.equal(run.state.workflow.stage, 'complete'); assert.equal(run.state.imageGenerationCallsByThisTool, 2);
+  assert.equal(good.calls.length, 1); assert.equal(run.state.workflow.stage, 'complete'); assert.equal(run.state.imageGenerationCallsByThisTool, 3);
 });
 
 test('HTTP errors, non-JSON responses and transport failures never automatically replay requests', async t => {

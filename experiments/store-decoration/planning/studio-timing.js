@@ -13,8 +13,8 @@
    return '预计还需 '+duration(Math.max(30,p.preparation[0]-spent)+count*p.batch[0],Math.max(30,p.preparation[1]-spent)+count*p.batch[1]);
   }
   if(state.generationKind==='restore')return '正在恢复已保存的图片与排版';
-  const count=state.batches?.filter(b=>!b.rows.flat().every(id=>state.filledAssets?.includes(id))).length;
-  if(count===0)return '图片已完成，正在完成排版';
+  const count=state.batches?.filter(b=>!state.generationDeferredBatches?.includes(b.id)&&!b.rows.flat().every(id=>state.filledAssets?.includes(id))).length;
+  if(count===0)return state.generationDeferredBatches?.length?'正在保存已完成的图片':'图片已完成，正在完成排版';
   const active=state.batches?.find(b=>b.id===state.generationActiveBatchId),inFlight=active&&!active.rows.flat().every(id=>state.filledAssets?.includes(id));
   const spent=inFlight?elapsed(state.generationBatchStartedAt,now):0;
   if(spent>p.batch[1])return `当前图片处理较慢，已等待 ${Math.max(1,Math.floor(spent/60))} 分钟`;

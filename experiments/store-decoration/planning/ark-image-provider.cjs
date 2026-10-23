@@ -95,10 +95,10 @@ async function generateSheet(folder, plan, batch, attempt, { fetcher = fetch, re
   }
   record.durationMs = Date.now() - start;
   let data; try { data = JSON.parse(raw); } catch { data = null; }
-  if (!response.ok || data?.error) {
-    record.status = 'failed'; record.code = String(data?.error?.code || '').slice(0, 100); record.message = String(data?.error?.message || '').slice(0, 600); writeJson(folder, audit, record);
-    const hint = /Overdue|Balance|Arrearage/.test(record.code) ? '请核对火山账户余额和计费状态。' : /AccessDenied|Unauthorized|InvalidApiKey|Authentication/.test(record.code) ? '请核对火山密钥及模型权限。' : '';
-    throw Error(`火山生图返回 HTTP ${response.status}${record.code ? ' / ' + record.code : ''}。${hint}没有自动重试。`);
+  if (!response.ok || data?.error || data?.data?.[0]?.error) {
+    const detail=data?.error||data?.data?.[0]?.error||data;
+    record.status = 'failed'; record.code = String(detail?.code || '').slice(0, 100); record.message = String(detail?.message || '').slice(0, 600); writeJson(folder, audit, record);
+    throw require('./image-failure.cjs').responseError(response.status,record.code);
   }
   if (!data || typeof data !== 'object') { record.status = 'invalid-response'; writeJson(folder, audit, record); throw Error('火山生图未返回有效的响应对象，没有自动重试。'); }
   const part = data.data?.[0];

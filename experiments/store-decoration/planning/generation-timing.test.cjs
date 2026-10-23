@@ -16,6 +16,7 @@ test('whole and local estimates count remaining work, survive reload, and never 
  assert.equal(timing.whole(state,p,now),'预计还需 1–4 分钟');
  assert.equal(timing.whole({...state,filledAssets:['one','two'],generationActiveBatchId:'b',generationBatchStartedAt:ago(0)},p,now),'预计还需 1–2 分钟');
  assert.equal(timing.whole({...state,status:'ready'},p,now),'');
+ assert.equal(timing.whole({...state,generationDeferredBatches:['a','b']},p,now),'正在保存已完成的图片');
  assert.match(timing.whole({...state,generationBatchStartedAt:ago(600)},p,now),/处理较慢.*10 分钟/);
  assert.equal(timing.whole({status:'planning',createdAt:ago(0)},p,now),'预计还需 9–18 分钟');
  assert.match(timing.whole({status:'planning',createdAt:ago(900)},p,now),/预估更久/);
