@@ -23,18 +23,27 @@ test('style illustrations follow selection on desktop and touch without modifyin
   await page.locator('[data-flow-target="2"]').click();assert(await page.locator('#style-preview-desktop #style-preview').isVisible());assert.equal(await page.locator('#preview-panel').isVisible(),false);
   await photosReady(page);const originalPhotos=await photoUrls(page);assert.equal(new Set(originalPhotos).size,3,'saved original images fill the preview');
   assert(await page.locator('#style-preview-photos image').evaluateAll(ns=>ns.every(n=>n.getAttribute('preserveAspectRatio')==='xMidYMid meet'&&getComputedStyle(n).filter==='none'&&getComputedStyle(n).opacity==='1')),'show complete unfiltered photos');
-  const metrics=()=>page.locator('#style-preview').evaluate(n=>{const r=n.getBoundingClientRect();return {top:r.top,width:r.width,height:r.height,layout:n.dataset.layout,base:getComputedStyle(n).getPropertyValue('--sample-base'),titleFont:getComputedStyle(n.querySelector('.sample-title')).fontFamily,art:getComputedStyle(n.querySelector('.sample-art')).transform};});
-  const looks=new Set();
+  const metrics=p=>p.locator('#style-preview').evaluate(n=>{
+   const title=getComputedStyle(n.querySelector('.sample-title')),box=n=>{const r=n.getBBox();return {x:r.x,y:r.y,width:r.width,height:r.height};},photos=[...n.querySelectorAll('#style-preview-photos image')].map(box),text=[...n.querySelectorAll('.sample-hero-copy text,.sample-section-title')].filter(n=>n.textContent).map(box);
+   const overlaps=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
+   return {layout:n.dataset.layout,base:getComputedStyle(n).getPropertyValue('--sample-base'),titleFont:title.fontFamily,titleWeight:title.fontWeight,titleSpacing:title.letterSpacing,photos,overlap:photos.some((r,i)=>photos.slice(i+1).some(p=>overlaps(r,p))||text.some(t=>overlaps(r,t))),overflow:[...photos,...text].some(r=>r.x<0||r.y<0||r.x+r.width>300||r.y+r.height>560)};
+  });
+  const looks=new Set(),fonts=new Set();
   for(const mode of publicStudio().modes.filter(m=>!m.legacy)){
    await page.locator('#category-trigger').click();await page.getByRole('option',{name:mode.id==='general'?'通用设计':mode.name,exact:true}).click();
+   const categoryLooks=new Set();
    for(const style of mode.styles){
     const before=await page.locator('.style-preview-phone').boundingBox();await page.getByRole('radio',{name:style.name,exact:true}).check();
-    assert.equal(await page.locator('#style-preview-title').innerText(),style.name);assert.equal(await page.locator('#style-preview-description').innerText(),style.description);
+    assert.equal(await page.locator('#style-preview-title').innerText(),style.name);assert.match(await page.locator('#style-preview-description').innerText(),/ · /,'describe visible composition differences');
     const after=await page.locator('.style-preview-phone').boundingBox();assert(Math.abs(before.width-after.width)<1&&Math.abs(before.height-after.height)<1,'style changes keep handset size fixed');
-    const data=await metrics();assert(data.base.trim().startsWith('#'));looks.add(data.layout+'|'+data.titleFont+'|'+data.art);
+    const data=await metrics(page);assert(data.base.trim().startsWith('#'));assert(!data.overlap,'text and original photos must not overlap: '+style.id);assert(!data.overflow,'composition stays inside handset: '+style.id);
+    categoryLooks.add(JSON.stringify(data.photos));fonts.add([data.titleFont,data.titleWeight,data.titleSpacing].join('|'));
+    if(!looks.has(data.layout)){await settled(page);await page.locator('#style-preview').screenshot({path:path.join(proof,'composition-'+data.layout+'.png')});}looks.add(data.layout);
    }
+   assert.equal(categoryLooks.size,mode.styles.length,'each style in '+mode.id+' has a distinct photo composition');
   }
-  assert(looks.size>=5,'selection changes typography and composition, not only swatches');
+  assert(looks.size>=6,'selection changes actual photo composition, not only hidden placeholder shapes');
+  assert(fonts.size>=4,'font family, weight and tracking visibly distinguish the compositions');
   assert.deepEqual(await photoUrls(page),originalPhotos,'style changes keep the same original photos');
   await page.locator('#category-trigger').click();await page.getByRole('option',{name:'珠宝饰品',exact:true}).click();await page.getByRole('radio',{name:'高端奢华',exact:true}).check();
   await page.locator('#shop-name').fill('风格示意店');assert.equal(await page.locator('#style-preview-shop').textContent(),'风格示意店');
@@ -45,6 +54,19 @@ test('style illustrations follow selection on desktop and touch without modifyin
 
   const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),phone=await mobile.newPage();phone.setDefaultTimeout(10000);await guard(phone);await phone.goto(address+'/?run='+id);await phone.frameLocator('#frame').locator('#shop').waitFor();await phone.locator('[data-flow-target="2"]').tap();
   await photosReady(phone);
+  const mobileLooks=new Set();
+  for(const [category,names]of [['通用设计',['清爽品牌','杂志叙事','轻快色彩']],['珠宝饰品',['高端奢华','现代艺廊']],['箱包',['都市通勤']]]){
+   await phone.locator('#category-trigger').tap();await phone.getByRole('option',{name:category,exact:true}).tap();
+   for(const name of names){
+    const card=phone.locator('.style-option').filter({has:phone.getByRole('radio',{name,exact:true})});await card.tap();
+    const data=await metrics(phone);assert(!data.overlap&&!data.overflow,'mobile composition fits: '+name);mobileLooks.add(JSON.stringify(data.photos));
+    assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    const handset=await phone.locator('.style-preview-phone').boundingBox(),choice=await card.boundingBox(),illustration=await phone.locator('#style-preview').boundingBox();
+    assert(handset.y>=0&&handset.y+handset.height<=844&&choice.y>=illustration.y+illustration.height&&choice.y+choice.height<=844,'mobile comparison retains handset and selected card: '+name);
+    await settled(phone);await phone.screenshot({path:path.join(proof,'mobile-'+data.layout+'.png')});
+   }
+  }
+  assert.equal(mobileLooks.size,6);assert.deepEqual(await photoUrls(phone),originalPhotos,'touch theme changes retain the same original images');
   await phone.locator('#category-trigger').tap();await phone.getByRole('option',{name:'美妆个护',exact:true}).tap();
   for(const [width,height] of [[320,640],[390,844],[768,600],[800,1024],[801,700],[1024,768],[844,390],[568,320]]){
    await phone.setViewportSize({width,height});await phone.locator('.style-option').last().scrollIntoViewIfNeeded();await phone.locator('.style-option').last().tap();
@@ -59,6 +81,7 @@ test('style illustrations follow selection on desktop and touch without modifyin
   for(const [name,file]of [['色彩实验室','mobile-pigment.png'],['清透日常','mobile-fresh.png']]){
    const card=phone.locator('.style-option').filter({has:phone.getByRole('radio',{name,exact:true})});await card.tap();await settled(phone);
    const choice=await card.boundingBox(),illustration=await phone.locator('#style-preview').boundingBox();assert(choice.y>=illustration.y+illustration.height&&choice.y+choice.height<=844,'touch selection keeps the chosen card and photos visible');
+   const data=await metrics(phone);assert(!data.overlap&&!data.overflow,'mobile composition fits without overlap');
    await phone.screenshot({path:path.join(proof,file)});
   }
   await phone.emulateMedia({reducedMotion:'reduce'});await phone.getByRole('radio',{name:'AI 推荐',exact:true}).check();assert.equal(await phone.locator('#style-preview').evaluate(n=>n.getAnimations({subtree:true}).length),0);

@@ -228,33 +228,33 @@ body[data-flow-step="2"] .result-panel>#empty-preview,body[data-flow-step="2"] .
 .sample-base{fill:var(--sample-base)}.sample-accent{fill:var(--sample-accent)}
 .sample-shop{font-size:15px;font-weight:600}
 .sample-hero{fill:var(--sample-hero)}
-.sample-art-back{fill:color-mix(in srgb,var(--sample-accent) 30%,var(--sample-base))}
-.style-preview-art .sample-object{fill:color-mix(in srgb,var(--sample-ink) 35%,var(--sample-base));stroke:var(--sample-base);stroke-width:2}
 .style-preview-art .sample-hero-copy text{fill:var(--sample-hero-ink)}
-.sample-kicker{font-size:9px;letter-spacing:2px}.sample-title{font-size:29px;font-weight:500}.sample-subtitle{font-size:11px}
-.sample-navigation rect{fill:color-mix(in srgb,var(--sample-accent) 35%,var(--sample-base))}
-.sample-navigation path,.sample-rule{stroke:var(--sample-ink);stroke-opacity:.3;stroke-width:3;fill:none}
-.sample-section-title{font-size:18px;font-weight:500}
-.sample-products>rect{fill:color-mix(in srgb,var(--sample-accent) 17%,var(--sample-base))}
-.style-preview[data-layout="editorial"] .sample-title,.style-preview[data-layout="editorial"] .sample-section-title,.style-preview[data-layout="contrast"] .sample-title{font-family:Georgia,"Noto Serif SC","SimSun",serif;letter-spacing:2px}
-.style-preview[data-layout="editorial"] .sample-hero-copy{transform:translateY(24px)}
-.style-preview[data-layout="editorial"] .sample-art{transform:translate(8px,4px) scale(.96)}
-.style-preview[data-layout="editorial"] .sample-navigation rect{rx:2px}
-.style-preview[data-layout="graphic"] .sample-title{font-size:32px;font-weight:800;letter-spacing:1px}
-.style-preview[data-layout="graphic"] .sample-art{transform:translate(40px,-18px) rotate(12deg)}
-.style-preview[data-layout="graphic"] .sample-art-back,.style-preview[data-layout="graphic"] .sample-navigation rect{rx:3px}
-.style-preview[data-layout="graphic"] .sample-section-title{font-weight:800}
-.style-preview[data-layout="graphic"] .sample-rule{stroke:var(--sample-accent);stroke-opacity:1;stroke-width:6}
-.style-preview[data-layout="gallery"] .sample-hero-copy{transform:translate(120px,-10px);text-anchor:middle}
-.style-preview[data-layout="gallery"] .sample-art{transform:translate(-50px,28px) scale(.94)}
-.style-preview[data-layout="gallery"] .sample-title{font-weight:300;letter-spacing:4px}
-.style-preview[data-layout="contrast"] .sample-hero-copy{transform:translateY(18px)}
-.style-preview[data-layout="contrast"] .sample-navigation rect{fill:none;stroke:var(--sample-accent);stroke-width:2}
-.style-preview[data-style="auto"] .sample-hero-copy{opacity:.45}.style-preview[data-style="auto"] .sample-art{opacity:.55}
-.style-preview[data-has-images="true"] .sample-art,.style-preview[data-has-images="true"] .sample-products .sample-object,.style-preview[data-has-images="true"] .sample-navigation rect{visibility:hidden}
-.style-preview[data-has-images="true"] .sample-hero-copy{transform:translateY(-20px);opacity:1}
-.style-preview[data-has-images="true"][data-layout="gallery"] .sample-hero-copy{transform:translate(120px,-20px)}
-.sample-photo-back{fill:color-mix(in srgb,var(--sample-accent) 12%,var(--sample-base))}
+.sample-kicker{font-size:9px;letter-spacing:2px}.sample-title,.sample-title-second{font-size:29px;font-weight:400}.sample-subtitle{font-size:11px}
+.sample-rule{stroke:var(--sample-ink);stroke-opacity:.3;stroke-width:1;fill:none}
+.sample-section-title{font-size:18px;font-weight:400}
+.style-preview[data-layout="calm"] .sample-title{font-size:27px;font-weight:300;letter-spacing:3px}
+.style-preview[data-layout="calm"] .sample-section-title{font-size:16px;letter-spacing:3px}
+.style-preview[data-layout="editorial"] .sample-title,.style-preview[data-layout="editorial"] .sample-title-second,.style-preview[data-layout="editorial"] .sample-section-title,.style-preview[data-layout="contrast"] .sample-title,.style-preview[data-layout="contrast"] .sample-section-title{font-family:Georgia,"Noto Serif SC","SimSun",serif;letter-spacing:2px}
+.style-preview[data-layout="editorial"] .sample-title,.style-preview[data-layout="editorial"] .sample-title-second{font-size:32px}
+.style-preview[data-layout="editorial"] .sample-kicker{font-size:8px;letter-spacing:1px}
+.style-preview[data-layout="graphic"] .sample-title{font-size:36px;font-weight:900;letter-spacing:-1px}
+.style-preview[data-layout="graphic"] .sample-section-title{font-size:21px;font-weight:800}
+.style-preview[data-layout="graphic"] .sample-rule{stroke:var(--sample-accent);stroke-opacity:1;stroke-width:5}
+.style-preview[data-layout="graphic"] .sample-hero{stroke:var(--sample-accent);stroke-width:3}
+.style-preview[data-layout="gallery"] .sample-title{font-size:26px;font-weight:300;letter-spacing:6px}
+.style-preview[data-layout="gallery"] .sample-section-title{font-size:15px;letter-spacing:4px}
+.style-preview[data-layout="gallery"] .sample-kicker{font-size:8px;letter-spacing:4px}
+.style-preview[data-layout="contrast"] .sample-title{font-size:30px;letter-spacing:5px}
+.style-preview[data-layout="contrast"] .sample-kicker{letter-spacing:3px}
+.style-preview[data-layout="contrast"] .sample-rule{stroke:var(--sample-accent);stroke-opacity:.8}
+.style-preview[data-layout="split"] .sample-title{font-size:31px;font-weight:700;letter-spacing:-1px}
+.style-preview[data-layout="split"] .sample-section-title{font-weight:700}
+.style-preview[data-layout="split"] .sample-rule{stroke-width:2}
+.sample-photo-back{fill:color-mix(in srgb,var(--sample-accent) 10%,var(--sample-base));rx:2px}
+.style-preview[data-layout="calm"] .sample-photo-back{rx:8px}
+.style-preview[data-layout="gallery"] .sample-photo-back{fill:var(--sample-base);rx:0}
+.style-preview[data-layout="contrast"] .sample-photo-back{fill:var(--sample-base);rx:0}
+.style-preview[data-layout="graphic"] .sample-photo-back{fill:color-mix(in srgb,var(--sample-accent) 28%,var(--sample-base));rx:0}
 .sample-photo-slot image{opacity:0;filter:none;transform:none}
 .sample-photo-slot[data-image-state="loaded"] image{opacity:1}
 .sample-photo-fallback{display:none}.sample-photo-slot[data-image-state="error"] .sample-photo-fallback{display:block}

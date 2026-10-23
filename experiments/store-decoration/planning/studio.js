@@ -56,7 +56,17 @@ async function api(url,options={}){const response=await fetch(url,options);let d
 function notice(id,message,error=false){$(id).textContent=message;$(id).classList.toggle('error',error);visible(id,!!message);}
 function options(){return {modules:[...document.querySelectorAll('[name=module]:checked')].map(n=>n.value),styleId:document.querySelector('[name=style]:checked')?.value||'auto',preserveProducts:$('preserve-products').checked,shopName:$('shop-name').value.trim()};}
 // Illustrations only: this changes neither the generation contract nor saved artwork.
-const previewLayouts={editorial:['editorial','soft-gold','urban','classic','salon','atelier','heritage','ritual','table','gift'],graphic:['playful','street','sport','dynamic','pigment','graphic','market','color-home'],gallery:['gallery','horology'],contrast:['luxury']};
+const previewLayouts={editorial:['editorial','urban','classic','salon','atelier','heritage','ritual','table','worklife'],graphic:['playful','street','sport','dynamic','pigment','market','color-home'],gallery:['gallery','horology','pure'],contrast:['luxury','gift'],split:['commute','graphic']};
+// Each composition uses the same seven original-photo slots in a fixed viewport.
+// Geometry and typography change; source photos and the finished shop do not.
+const styleCompositions={
+ calm:{hint:'居中排版 · 轻细字体 · 宽松留白',hero:[18,62,264,258,8],copy:[150,84,115,138,'middle'],section:[150,426,'middle'],photos:[[50,160,200,144],[30,344,42,36],[96,344,42,36],[162,344,42,36],[228,344,42,36],[28,448,110,82],[162,448,110,82]],rules:'M120 392h60 M28 542h60m74 0h60'},
+ editorial:{hint:'错落图文 · 衬线字体 · 疏密相间',hero:[12,58,276,244,0],copy:[24,88,133,201,'start'],section:[24,416,'start'],photos:[[126,70,150,224],[28,328,44,44],[94,328,44,44],[160,328,44,44],[226,328,44,44],[24,440,150,96],[190,460,86,76]],rules:'M24 218h54 M24 426h252 M24 547h92m74 0h52'},
+ graphic:{hint:'几何分区 · 加粗大字 · 紧凑陈列',hero:[12,58,276,246,0],copy:[24,82,121,147,'start'],section:[18,411,'start'],photos:[[24,168,252,126],[22,324,56,48],[89,324,56,48],[156,324,56,48],[223,324,56,48],[18,430,104,106],[136,430,146,82]],rules:'M18 384h264 M136 526h146 M18 547h104'},
+ gallery:{hint:'大图主导 · 纤细排字 · 开阔间距',hero:[30,58,240,224,0],copy:[150,302,338,361,'middle'],section:[18,402,'start'],photos:[[32,66,236,204],[198,492,34,24],[248,492,34,24],[198,524,34,24],[248,524,34,24],[18,420,164,116],[198,420,84,58]],rules:'M132 382h36 M18 547h82'},
+ contrast:{hint:'对称构图 · 典雅衬线 · 克制留白',hero:[0,54,300,284,0],copy:[150,80,112,132,'middle'],section:[150,440,'middle'],photos:[[38,151,224,164],[30,360,42,36],[96,360,42,36],[162,360,42,36],[228,360,42,36],[30,460,108,76],[162,460,108,76]],rules:'M106 348h88 M30 412h240 M30 547h108m24 0h108'},
+ split:{hint:'非对称分栏 · 利落排字 · 大小对照',hero:[12,58,276,246,0],copy:[24,82,114,140,'start'],section:[22,356,'start'],photos:[[116,154,160,140],[24,174,34,34],[68,174,34,34],[24,236,34,34],[68,236,34,34],[22,382,110,152],[166,382,110,104]],rules:'M22 366h254 M166 502h110 M166 514h64 M22 547h72'}
+};
 const mobileStylePreview=matchMedia('(max-width:800px)');
 function placeStylePreview(){const host=$(mobileStylePreview.matches?'style-preview-inline':'style-preview-desktop');if($('style-preview').parentElement!==host)host.append($('style-preview'));}
 mobileStylePreview.addEventListener('change',placeStylePreview);placeStylePreview();
@@ -67,39 +77,53 @@ function previewInk(background,preferred){
  return contrast('#17231E')>contrast('#FFFFFF')?'#17231E':'#FFFFFF';
 }
 const svgNode=(tag,attrs={})=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))n.setAttribute(key,value);return n;};
-const stylePhotoSlots=[[24,150,252,124],[26,308,40,40],[95,308,40,40],[164,308,40,40],[233,308,40,40],[22,428,118,102],[160,428,118,102]].map(([x,y,width,height])=>{
- const group=svgNode('g',{class:'sample-photo-slot'});$('style-preview-photos').append(group);return {group,x,y,width,height,url:null};
+const svgAttrs=(node,attrs)=>{for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);};
+const stylePhotoSlots=Array.from({length:7},()=>{
+ const group=svgNode('g',{class:'sample-photo-slot'}),back=svgNode('rect',{class:'sample-photo-back'});group.append(back);$('style-preview-photos').append(group);return {group,back,url:null};
 });
 function stylePhotoNote(){
  const failed=stylePhotoSlots.some(s=>s.group.dataset.imageState==='error');
  $('style-preview-image-note').textContent=failed?'部分原图无法读取，可返回「商品图片」更换。':selectedImages.length?'原图仅作配色与排版示意，不会修改图片。':'仅示意配色与排版，实际设计将结合你的商品。';
 }
-function updateStylePhotos(){
+function updateStylePhotos(composition){
  const count=selectedImages.length;$('style-preview').dataset.hasImages=String(count>0);
  // Use all six possible uploads: the lead photo, two product cards and the
  // last four navigation thumbnails. A single upload is reused as-is.
  const indices=[0,...Array.from({length:4},(_,i)=>Math.max(0,count-4)+i),1,2];
  stylePhotoSlots.forEach((slot,i)=>{
-  const item=count?selectedImages[indices[i]%count]:null,url=item?.url||null;if(slot.url===url)return;
-  slot.url=url;slot.group.replaceChildren();delete slot.group.dataset.imageState;if(!item)return;
-  const {x,y,width,height,group}=slot,back=svgNode('rect',{x,y,width,height,rx:3,class:'sample-photo-back'}),photo=svgNode('image',{x,y,width,height,preserveAspectRatio:'xMidYMid meet'}),fallback=svgNode('text',{x:x+width/2,y:y+height/2+3,'text-anchor':'middle','font-size':width<50?5:11,class:'sample-photo-fallback'});
-  fallback.textContent=width<50?'未加载':'图片不可用';group.dataset.imageState='loading';
-  const finish=state=>{if(slot.url!==url||!photo.isConnected)return;group.dataset.imageState=state;stylePhotoNote();};
-  photo.onload=()=>finish('loaded');photo.onerror=()=>finish('error');group.append(back,photo,fallback);photo.setAttribute('href',url);
+  const item=count?selectedImages[indices[i]%count]:null,url=item?.url||null,{group,back}=slot;
+  if(slot.url!==url){
+   slot.url=url;group.replaceChildren(back);delete group.dataset.imageState;slot.photo=null;slot.fallback=null;
+   if(item){
+    const photo=svgNode('image',{preserveAspectRatio:'xMidYMid meet'}),fallback=svgNode('text',{'text-anchor':'middle',class:'sample-photo-fallback'});
+    slot.photo=photo;slot.fallback=fallback;group.dataset.imageState='loading';
+    const finish=state=>{if(slot.url!==url||!photo.isConnected)return;group.dataset.imageState=state;stylePhotoNote();};
+    photo.onload=()=>finish('loaded');photo.onerror=()=>finish('error');group.append(photo,fallback);photo.setAttribute('href',url);
+   }
+  }
+  const [x,y,width,height]=composition.photos[i],bounds={x,y,width,height};svgAttrs(back,bounds);
+  if(slot.photo)svgAttrs(slot.photo,bounds);
+  if(slot.fallback){svgAttrs(slot.fallback,{x:x+width/2,y:y+height/2+3,'font-size':width<60?6:11});slot.fallback.textContent=width<60?'未加载':'图片不可用';}
  });
  stylePhotoNote();
 }
 function updateStylePreview(mode,{styleId,shopName}){
  const selected=mode.styles.find(s=>s.id===styleId),automatic=!selected,colors=selected?.colors||['#F3F5F2','#526058','#B9C6BD'];
  const darkHero=['luxury','dynamic'].includes(styleId),base=darkHero?colors[2]:colors[0],accent=darkHero?colors[1]:colors[2],hero=darkHero?colors[0]:base;
- const preview=$('style-preview'),title=automatic?'AI 推荐':selected.name;
- preview.dataset.style=automatic?'auto':styleId;preview.dataset.mode=mode.id;preview.dataset.layout=Object.entries(previewLayouts).find(([,ids])=>ids.includes(styleId))?.[0]||'calm';
+ const preview=$('style-preview'),title=automatic?'AI 推荐':selected.name,layout=Object.entries(previewLayouts).find(([,ids])=>ids.includes(styleId))?.[0]||'calm',composition=styleCompositions[layout];
+ preview.dataset.style=automatic?'auto':styleId;preview.dataset.mode=mode.id;preview.dataset.layout=layout;
  for(const [name,value] of Object.entries({base,accent,hero,ink:previewInk(base,colors[1]),'hero-ink':previewInk(hero,colors[1])}))preview.style.setProperty('--sample-'+name,value);
  $('style-preview-title').textContent=title;
- const description=automatic?'将根据你的商品确定配色与排版。':selected.description;
+ const description=automatic?'将根据你的商品确定配色与排版。':composition.hint;
  if($('style-preview-description').textContent!==description)$('style-preview-description').textContent=description;
  const name=Array.from(shopName||'你的店铺');$('style-preview-shop').textContent=name.length>14?name.slice(0,13).join('')+'…':name.join('');
- updateStylePhotos();
+ const art=preview.querySelector('.style-preview-art'),[x,y,width,height,rx]=composition.hero,[tx,kickerY,titleY,subtitleY,anchor]=composition.copy,[sx,sy,sectionAnchor]=composition.section;
+ svgAttrs(art.querySelector('.sample-hero'),{x,y,width,height,rx});
+ for(const [selector,y] of [['.sample-kicker',kickerY],['.sample-title',titleY],['.sample-title-second',titleY+37],['.sample-subtitle',subtitleY]])svgAttrs(art.querySelector(selector),{x:tx,y,'text-anchor':anchor});
+ art.querySelector('.sample-title').textContent=layout==='editorial'?'精选':'精选系列';art.querySelector('.sample-title-second').textContent=layout==='editorial'?'系列':'';
+ art.querySelector('.sample-kicker').textContent=layout==='editorial'?'EDIT / 01':'COLLECTION';art.querySelector('.sample-subtitle').textContent=layout==='editorial'?'日常好物':'发现生活里的质感';
+ svgAttrs(art.querySelector('.sample-section-title'),{x:sx,y:sy,'text-anchor':sectionAnchor});art.querySelector('.sample-rule').setAttribute('d',composition.rules);
+ updateStylePhotos(composition);
  preview.querySelector('[role=img]').setAttribute('aria-label',`${title}风格示意，${selectedImages.length?'展示你上传的 '+selectedImages.length+' 张原图。':''}${description} 尚未生成店铺设计。`);
 }
 function updateSummary(){
