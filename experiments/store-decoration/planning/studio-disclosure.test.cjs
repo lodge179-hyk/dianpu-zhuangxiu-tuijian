@@ -31,7 +31,7 @@ test('disclosures stay in flow, animate reversibly, expose keyboard and touch hi
   const spec=await page.locator('#upload-spec').boundingBox(),surface=await page.locator('#upload-surface').boundingBox(),clear=await page.locator('#clear-images').boundingBox();
   assert.ok(surface.y>=spec.y+spec.height);assert.ok(clear.y>=surface.y+surface.height);assert.ok(clear.x>surface.x+surface.width*.7);
   await page.locator('#upload-spec-trigger').click();await closed('#upload-spec');
-  await page.locator('#images-next').click();await page.locator('#design-preferences > summary').click();await page.locator('#shop-name').waitFor({state:'visible'});await settled('#design-preferences > .disclosure-content');
+  await page.locator('#images-next').click();await page.locator('#shop-name').waitFor({state:'visible'});await settled('#design-preferences > .disclosure-content');
   assert.ok((await page.locator('#shop-name').boundingBox()).y<(await page.locator('#style-label').boundingBox()).y);
   // Reverse a partially collapsed section. It must not end closed or leave its controls inert.
   await page.locator('#design-preferences > summary').evaluate(n=>{n.click();setTimeout(()=>n.click(),60);});
