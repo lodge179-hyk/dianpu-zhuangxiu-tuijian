@@ -7,7 +7,7 @@
     "start": "node --env-file-if-exists=../../../.env.local server.cjs",
     "example": "node example.cjs",
     "test": "node --require ./test-network-guard.cjs --test navigation-library.test.cjs navigation-labels.test.cjs download.test.cjs structure.test.cjs product-workflow.test.cjs content-plan.test.cjs ark-image-provider.test.cjs studio-contract.test.cjs studio-v3.test.cjs sheet-boundaries.test.cjs category-coverage.test.cjs local-edits.test.cjs",
-    "test:ui": "node --require ./test-network-guard.cjs --test studio-ui.test.cjs studio-disclosure.test.cjs preview-runtime.test.cjs preview-drag.test.cjs local-edits-ui.test.cjs local-edit-selection.test.cjs preview-stability.test.cjs",
+    "test:ui": "node --require ./test-network-guard.cjs --test studio-ui.test.cjs studio-disclosure.test.cjs preview-runtime.test.cjs preview-drag.test.cjs local-edits-ui.test.cjs local-edit-selection.test.cjs preview-stability.test.cjs style-preview.test.cjs",
     "test:credentials": "node --require ./test-network-guard.cjs --test credentials.test.cjs"
   },
   "dependencies": {

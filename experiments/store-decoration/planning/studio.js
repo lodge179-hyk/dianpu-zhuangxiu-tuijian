@@ -55,6 +55,29 @@ const storage={get:key=>{try{return localStorage.getItem(key);}catch{return null
 async function api(url,options={}){const response=await fetch(url,options);let data;try{data=await response.json();}catch{throw Error('服务响应异常，请稍后重试。');}if(!response.ok)throw Object.assign(Error(data.error||'操作未完成'),{status:response.status});return data;}
 function notice(id,message,error=false){$(id).textContent=message;$(id).classList.toggle('error',error);visible(id,!!message);}
 function options(){return {modules:[...document.querySelectorAll('[name=module]:checked')].map(n=>n.value),styleId:document.querySelector('[name=style]:checked')?.value||'auto',preserveProducts:$('preserve-products').checked,shopName:$('shop-name').value.trim()};}
+// Illustrations only: this changes neither the generation contract nor saved artwork.
+const previewLayouts={editorial:['editorial','soft-gold','urban','classic','salon','atelier','heritage','ritual','table','gift'],graphic:['playful','street','sport','dynamic','pigment','graphic','market','color-home'],gallery:['gallery','horology'],contrast:['luxury']};
+const mobileStylePreview=matchMedia('(max-width:800px)');
+function placeStylePreview(){const host=$(mobileStylePreview.matches?'style-preview-inline':'style-preview-desktop');if($('style-preview').parentElement!==host)host.append($('style-preview'));}
+mobileStylePreview.addEventListener('change',placeStylePreview);placeStylePreview();
+function previewInk(background,preferred){
+ const light=hex=>{const values=hex.slice(1).match(/../g).map(n=>parseInt(n,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return values[0]*.2126+values[1]*.7152+values[2]*.0722;};
+ const contrast=color=>{const a=light(color),b=light(background);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+ if(contrast(preferred)>=4.5)return preferred;
+ return contrast('#17231E')>contrast('#FFFFFF')?'#17231E':'#FFFFFF';
+}
+function updateStylePreview(mode,{styleId,shopName}){
+ const selected=mode.styles.find(s=>s.id===styleId),automatic=!selected,colors=selected?.colors||['#F3F5F2','#526058','#B9C6BD'];
+ const darkHero=['luxury','dynamic'].includes(styleId),base=darkHero?colors[2]:colors[0],accent=darkHero?colors[1]:colors[2],hero=darkHero?colors[0]:base;
+ const preview=$('style-preview'),title=automatic?'AI 推荐':selected.name;
+ preview.dataset.style=automatic?'auto':styleId;preview.dataset.mode=mode.id;preview.dataset.layout=Object.entries(previewLayouts).find(([,ids])=>ids.includes(styleId))?.[0]||'calm';
+ for(const [name,value] of Object.entries({base,accent,hero,ink:previewInk(base,colors[1]),'hero-ink':previewInk(hero,colors[1])}))preview.style.setProperty('--sample-'+name,value);
+ $('style-preview-title').textContent=title;
+ const description=automatic?'将根据你的商品确定配色与排版。':selected.description;
+ if($('style-preview-description').textContent!==description)$('style-preview-description').textContent=description;
+ const name=Array.from(shopName||'你的店铺');$('style-preview-shop').textContent=name.length>14?name.slice(0,13).join('')+'…':name.join('');
+ preview.querySelector('[role=img]').setAttribute('aria-label',`${title}风格示意：${description}尚未生成店铺设计。`);
+}
 function updateSummary(){
  if(!config)return;
  const mode=config.studio.modes.find(m=>m.id===$('generation-mode').value),o=options();
@@ -71,6 +94,7 @@ function updateSummary(){
  for(const n of $('category-options').children)n.setAttribute('aria-selected',String(categoryChosen&&n.dataset.value===mode.id));
  $('clear-images').disabled=busy||exporting||(!selectedImages.length&&!uploadPending);
  $('plan').disabled=busy||exporting||uploadPending>0||!config.configured;
+ updateStylePreview(mode,o);
  updateFlow();
 }
 function renderStyles(selected='auto'){
