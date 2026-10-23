@@ -55,6 +55,21 @@ test('Ark errors and uncertain transport are saved once, without automatic retry
   await assert.rejects(generateSheet(f.folder, f.plan, f.batch, 2, { fetcher: async () => { calls++; throw Error('timeout'); } }), /计费未确认/);
   assert.equal(calls, 2);
 });
+test('saved carousel requests exclude painted mattes without altering ratios, products, other modules or request count',async t=>{
+ const {folder,plan,batch}=setup(t);
+ plan.modules=[{type:'carousel.medium',props:{assetIds:['overview','other-slide']}},{type:'poster.single',props:{assetIds:['poster']}}];
+ plan.assets.push({id:'poster',aspect:'4:3'});batch.rows.push(['poster']);batch.prompt='旧方案：照片置于米色卡纸内部，提手跨过内框。';
+ const original=structuredClone({plan,batch}),bytes=await sharp({create:{width:80,height:120,channels:3,background:'#112233'}}).png().toBuffer();let calls=0;
+ await generateSheet(folder,plan,batch,1,{fetcher:async(_url,init)=>{
+  calls++;const body=JSON.parse(init.body),rule=body.prompt.slice(body.prompt.indexOf('【轮播图片显示规则'));
+  assert.match(rule,/仅适用于 overview，/);assert(!rule.includes('poster'));assert(!rule.includes('other-slide'));
+  assert.match(rule,/连续铺满本格目标比例的四边/);assert.match(rule,/不继承/);assert.match(rule,/必要部位完整/);assert.match(rule,/自然场景.*可以保留/);
+  assert.equal(body.model,MODEL);assert.equal(body.image,undefined);assert.equal(body.sequential_image_generation,undefined);
+  return new Response(JSON.stringify({data:[{b64_json:bytes.toString('base64')}]}));
+ }});
+ assert.equal(calls,1);assert.deepEqual({plan,batch},original);
+ const sent=fs.readFileSync(path.join(folder,'structure-1-attempt-1-prompt.txt'),'utf8');assert.equal(require('./carousel-presentation.cjs').withCarouselGuidance(sent,plan,batch),sent);
+});
 test('image recovery keeps provider-specific URL rules; tests block any accidental external request', async () => {
   let calls = 0;
   await assert.rejects(imageBytes('https://untrusted.example/image.png', async () => { calls++; }, 'volcengine'), /未下载/);
