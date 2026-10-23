@@ -1,28 +1,37 @@
 (() => {
- let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='',previewScroll=0;
+ let open=false,runId=null,moduleId=null,assetId=null,sending=false,composing=false,lastAttempt=null,renderKey='',draftKey='',previewPosition=null,selectedDuringEdit=false;
  const drafts=new Map(),panel=$('edit-panel'),input=$('edit-instruction');
  const module=()=>current?.plan?.modules.find(m=>m.id===moduleId);
  const selectedAssets=()=>assetId?[assetId]:module()?.props.assetIds||[];
  const moduleName=m=>m.narrative?.chapter||m.purpose;
  const imageUrl=id=>`/runs/${current.id}/assets/${id}.png?v=${current.assetRevisions?.[id]||1}`;
  function remember(){if(draftKey)drafts.set(draftKey,input.value);}
- function select(id,asset=null,{scroll=false}={}){
+ function select(id,asset=null,{scroll=false,preserveView=false}={}){
   if(sending||current?.activeLocalEdit)return;
   const m=current?.plan?.modules.find(m=>m.id===id);if(!m||asset&&!m.props.assetIds.includes(asset))return;
   remember();moduleId=id;assetId=asset;draftKey=[current.id,id,asset||'all'].join(':');input.value=drafts.get(draftKey)||'';lastAttempt=null;renderKey='';
+  if(!preserveView)selectedDuringEdit=true;
   setDetailsOpen($('edit-module-picker'),false);notice('edit-error','');render();
+  if(!preserveView)selection(true);
   if(scroll&&innerWidth>800)scrollPreviewTo(id,asset);
  }
- function selection(){try{$('frame').contentWindow.storefrontPreview?.setEditing({enabled:open,moduleId,assetId});}catch{}}
+ function selection(reveal=false){try{$('frame').contentWindow.storefrontPreview?.setEditing({enabled:open,moduleId,assetId,reveal});}catch{}}
  function toggle(value){
   if(!current?.plan&&value)return;
-  if(value&&!open)previewScroll=scrollY;remember();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
+  if(value===open)return;
+  let position=previewPosition;
+  if(value){previewPosition=capturePreviewPosition();selectedDuringEdit=false;}
+  else if(innerWidth>800&&previewPosition&&!previewPosition.mobile){const live=capturePreviewPosition();if(live)position={...live,documentTop:previewPosition.documentTop};}
+  remember();open=value;document.body.classList.toggle('is-editing',open);panel.hidden=!open;
   $('edit-toggle').textContent=open?'结束调整':'局部调整';$('edit-toggle').setAttribute('aria-pressed',String(open));
-  if(open&&!moduleId){const latest=[...(current.localEdits||[])].reverse()[0];if(latest)select(latest.moduleId,latest.assetIds.length===1?latest.assetIds[0]:null);}
+  if(open&&!moduleId){const latest=[...(current.localEdits||[])].reverse()[0];if(latest)select(latest.moduleId,latest.assetIds.length===1?latest.assetIds[0]:null,{preserveView:true});}
   render();selection();
   if(open&&!moduleId)setDetailsOpen($('edit-module-picker'),true,false);
-  requestAnimationFrame(()=>{fitPreview();if(!open&&flowStep===3){if(moduleId)scrollPreviewTo(moduleId,assetId,{returning:true});else if(innerWidth<=800)window.scrollTo({top:previewScroll});}});
-  if(open)panel.scrollIntoView({block:'start',behavior:reduceMotion.matches?'instant':'smooth'});
+  // Resolve layout and restore once, before painting the new mode. A delayed
+  // smooth scroll would show the top of the page before returning to the image.
+  fitPreview();
+  if(open){if(innerWidth<=800)window.scrollTo({top:0,behavior:'instant'});}
+  else if(flowStep===3){restorePreviewPosition(position);if(selectedDuringEdit&&moduleId)scrollPreviewTo(moduleId,assetId,{returning:true,onlyIfNeeded:true});}
  }
  function button(text,fn,cls='text-button'){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
  function render(){
@@ -115,7 +124,7 @@
  });
  window.studioEdits={select,selection,close:()=>{if(open)toggle(false);},isOpen:()=>open,sync(state){
   const changed=state?.id!==runId;
-  if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;toggle(false);}
+  if(changed){remember();runId=state?.id||null;moduleId=assetId=null;draftKey='';input.value='';renderKey='';lastAttempt=null;previewPosition=null;selectedDuringEdit=false;toggle(false);}
   $('edit-toggle').disabled=!state?.plan||state.status!=='ready'||!!state.activeLocalEdit||exporting;
   if(state?.activeLocalEdit&&!open&&changed){const e=state.localEdits?.find(e=>e.id===state.activeLocalEdit);if(e){moduleId=e.moduleId;assetId=e.assetIds.length===1?e.assetIds[0]:null;}toggle(true);}
   render();

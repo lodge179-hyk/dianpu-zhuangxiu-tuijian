@@ -63,6 +63,10 @@ test('sliding posters and products drag without scrollbars; scaled iframe drag n
   }
   await frame.evaluate(()=>{storefrontPreview.setEditing({enabled:false});storefrontPreview.reveal({moduleId:'small',assetId:'three'});});
   assert.equal(await hero.locator('.carousel-dot.is-active').getAttribute('data-carousel-dot'),'2');
+  await frame.evaluate(()=>storefrontPreview.setEditing({enabled:true,moduleId:'small',assetId:'one',reveal:false}));
+  assert.equal(await hero.locator('.carousel-dot.is-active').getAttribute('data-carousel-dot'),'2','remembered selection must not change the currently visible slide');
+  await frame.evaluate(()=>storefrontPreview.setEditing({enabled:true,moduleId:'small',assetId:'one',reveal:true}));
+  assert.equal(await hero.locator('.carousel-dot.is-active').getAttribute('data-carousel-dot'),'0','an explicit new selection still reveals its image');
   assert.equal(await frame.evaluate(()=>scrollY),0,'revealing never scrolls the iframe document');
   const fs=require('node:fs'),path=require('node:path'),proof=path.join(__dirname,'output/drag-ui-proof');fs.mkdirSync(proof,{recursive:true});await page.screenshot({path:path.join(proof,'scaled-drag.png')});
  }finally{await browser.close();}

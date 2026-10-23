@@ -170,7 +170,7 @@
     editing=next;document.documentElement.classList.toggle('preview-editing',!!next.enabled);
     for(const section of editableSections){section.classList.toggle('preview-edit-selected',!!next.enabled&&!next.assetId&&section.id===next.moduleId);if(next.enabled)section.tabIndex=0;else{const tab=originalTabs.get(section);if(tab===null)section.removeAttribute('tabindex');else section.setAttribute('tabindex',tab);}}
     for(const s of slots)s.holder.classList.toggle('preview-asset-selected',!!next.enabled&&s.id===next.assetId);
-    if(next.enabled&&next.assetId)reveal(next);
+    if(next.enabled&&next.assetId&&next.reveal!==false)reveal(next);
   };
   const selectTarget=target=>{const section=target.closest('[data-kind]');if(!section)return;const asset=target.closest('[data-asset-id]');window.parent.postMessage({type:'storefront-select',runId:initial.id,moduleId:section.id,assetId:asset?.dataset.assetId||null},location.origin);};
   if(!staticView&&window.parent!==window){

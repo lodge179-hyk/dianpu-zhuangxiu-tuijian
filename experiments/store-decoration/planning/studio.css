@@ -141,9 +141,14 @@ body.is-editing .workspace{grid-template-columns:minmax(0,440px) minmax(0,1fr);m
 @media(max-width:370px){.topbar{padding:8px 12px}.brand-mark{display:none}.header-actions .quiet,#recent-runs{padding:8px 7px}.flow-nav{padding:0 16px}.flow-nav ol{gap:8px}.flow-nav button{gap:5px;font-size:11px}.workspace,body.is-editing .workspace,body[data-flow-step="3"]:not(.is-editing) .workspace{padding-left:16px;padding-right:16px}.flow-heading h2{font-size:20px}}
 @media(max-width:800px){.flow-nav{position:sticky;top:0;z-index:20;background:#fff;padding-top:8px;padding-bottom:8px}.flow-nav li{padding-bottom:8px}button,summary,label{-webkit-tap-highlight-color:transparent}}
 @media(min-width:801px){
- body[data-flow-step="3"]:not(.is-editing) .workspace{padding-top:24px;padding-bottom:24px;--handset-width:clamp(236px,calc((100dvh - 400px)*.473684),360px)}
- body[data-flow-step="3"]:not(.is-editing) .phone{width:var(--handset-width);flex:none}
- body[data-flow-step="3"]:not(.is-editing) .download-actions{width:var(--handset-width)}
+ html{scrollbar-gutter:stable}
+ /* The preview keeps the same grid area and geometry in both modes. The
+    editor uses the free space to its left without moving the phone. */
+ body[data-flow-step="3"]:not(.is-editing) .workspace,body[data-flow-step="3"].is-editing .workspace{grid-template-columns:minmax(0,1fr);max-width:1120px;padding:24px 28px;gap:0;--handset-width:clamp(236px,calc((100dvh - 400px)*.473684),360px);overflow-anchor:none}
+ body[data-flow-step="3"] .result-panel{grid-area:1/1;min-width:0;width:100%;align-self:start}
+ body[data-flow-step="3"] .editor{grid-area:1/1;align-self:start;position:relative;z-index:1;width:calc((100% - var(--handset-width))/2 - 24px);padding:0;min-width:0}
+ body[data-flow-step="3"] .phone{width:var(--handset-width);flex:none}
+ body[data-flow-step="3"] .download-actions{width:var(--handset-width)}
  body[data-flow-step="3"] #preview-heading .eyebrow{display:none}
  body[data-flow-step="3"] #preview-heading{margin-bottom:20px}
 }
