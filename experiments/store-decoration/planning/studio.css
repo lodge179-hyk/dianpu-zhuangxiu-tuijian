@@ -87,6 +87,7 @@
 .flow-nav [aria-current=step]{color:var(--accent);font-weight:600}
 .flow-number{display:grid;place-items:center;width:27px;height:27px;border:1px solid #d7e2da;border-radius:50%;font:12px/1 var(--font);flex:none}
 [aria-current=step] .flow-number{background:var(--accent);color:#fff;border-color:var(--accent)}
+.flow-nav ol{--flow-gap:20px;gap:var(--flow-gap)}.flow-nav li{position:relative;border-bottom:0}.flow-nav li:not(:last-child):after{content:'';position:absolute;left:14px;right:calc(-1 * var(--flow-gap));top:22px;height:1px;background:#d7e2da}.flow-nav li:has(.visited):after{background:#91ad9c}.flow-nav button,.flow-nav button:hover:not(:disabled){position:relative;z-index:1;width:max-content;max-width:100%;padding-right:12px;background:#fff}.flow-nav button:disabled{opacity:1;color:#b6beb9}.flow-nav li:last-child button{padding-right:0}
 .visited .flow-number{background:var(--soft);color:var(--accent)}
 .workspace{max-width:1120px;padding:42px 36px 56px;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:72px;overflow-anchor:none}
 .flow-heading{margin-bottom:32px}.flow-heading .eyebrow{font-size:11px;color:#809288;margin-bottom:9px;letter-spacing:1px}
@@ -140,6 +141,9 @@ body.is-editing .workspace{grid-template-columns:minmax(0,440px) minmax(0,1fr);m
 }
 @media(max-width:370px){.topbar{padding:8px 12px}.brand-mark{display:none}.header-actions .quiet,#recent-runs{padding:8px 7px}.flow-nav{padding:0 16px}.flow-nav ol{gap:8px}.flow-nav button{gap:5px;font-size:11px}.workspace,body.is-editing .workspace,body[data-flow-step="3"]:not(.is-editing) .workspace{padding-left:16px;padding-right:16px}.flow-heading h2{font-size:20px}}
 @media(max-width:800px){.flow-nav{position:sticky;top:0;z-index:20;background:#fff;padding-top:8px;padding-bottom:8px}.flow-nav li{padding-bottom:8px}button,summary,label{-webkit-tap-highlight-color:transparent}}
+@media(max-width:800px){.flow-nav ol{--flow-gap:14px;gap:var(--flow-gap)}.flow-nav button{padding-right:6px}}
+@media(max-width:370px){.flow-nav ol{--flow-gap:8px;gap:var(--flow-gap)}.flow-nav button{padding-right:2px}}
+#preview-guidance{min-height:2lh}.edit-estimate{font-size:12px;line-height:1.7;color:var(--accent);margin:8px 0}
 body[data-flow-step="3"] .phone-placeholder{width:var(--handset-width);margin:auto}
 body[data-flow-step="3"] .phone .device-top,body[data-flow-step="3"] .phone-placeholder .device-top{height:34px;padding:0 16px;font-size:9px}
 body[data-flow-step="3"] .phone .device-camera,body[data-flow-step="3"] .phone-placeholder .device-camera{width:56px;height:15px;top:7px}

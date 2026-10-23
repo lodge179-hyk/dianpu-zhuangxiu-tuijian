@@ -13,7 +13,7 @@ const copy=(from,to)=>{fs.mkdirSync(path.dirname(to),{recursive:true});fs.copyFi
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 const recordFolder=(run,id)=>{if(!uuid.test(id))throw Error('修改编号无效。');return path.join(run.folder,'edits',id);};
 const loadEdit=(run,id)=>JSON.parse(fs.readFileSync(path.join(recordFolder(run,id),'edit.json'),'utf8'));
-function publicEdit(e){return {id:e.id,moduleId:e.moduleId,assetIds:e.assetIds,imageAssetIds:(e.changes?.images||[]).map(c=>c.assetId),instruction:e.instruction,status:e.status,message:e.message||'',createdAt:e.createdAt,completedAt:e.completedAt,error:e.error||'',imageCount:e.changes?.images?.length||0,quoteFen:e.quoteFen||0,reservedFen:e.reservedFen||0,canContinue:!!e.canContinue,canRestore:!!e.canRestore};}
+function publicEdit(e){return {id:e.id,moduleId:e.moduleId,assetIds:e.assetIds,imageAssetIds:(e.changes?.images||[]).map(c=>c.assetId),instruction:e.instruction,status:e.status,message:e.message||'',createdAt:e.createdAt,completedAt:e.completedAt,activeImageStartedAt:e.activeImageStartedAt,generatedImageCount:e.generatedImageCount||0,error:e.error||'',imageCount:e.changes?.images?.length||0,quoteFen:e.quoteFen||0,reservedFen:e.reservedFen||0,canContinue:!!e.canContinue,canRestore:!!e.canRestore};}
 function persist(run,e,save){
   writeJson(recordFolder(run,e.id),'edit.json',e);
   const edits=run.state.localEdits||(run.state.localEdits=[]),index=edits.findIndex(x=>x.id===e.id);
@@ -117,10 +117,11 @@ function assertApplicable(run,e){
 async function applyEdit(run,e,save,{fetcher,generate=editImage}={}){
   if(e.status==='applied')return;
   assertApplicable(run,e);
-  const {plan}=changedPlan(run,e,e.changes);e.status='generating';e.error='';persist(run,e,save);
+  const {plan}=changedPlan(run,e,e.changes);e.status='generating';e.error='';e.generatedImageCount=0;persist(run,e,save);
   try{
     const folder=recordFolder(run,e.id),sources=[];
     for(const c of e.changes.images){
+      e.activeImageStartedAt=new Date().toISOString();persist(run,e,save);
       const raw=await generate(run,folder,c,{fetcher,onRequest:quote=>{e.reservedFen+=quote.reservedFen;run.state.imageGenerationCallsByThisTool=(run.state.imageGenerationCallsByThisTool||0)+1;run.state.localEditImageRequests=(run.state.localEditImageRequests||0)+1;persist(run,e,save);}});
       const meta=await sharp(fs.readFileSync(path.join(folder,'before',c.assetId+'.png'))).metadata();
       const output=path.join(folder,'after',c.assetId+'.png');fs.mkdirSync(path.dirname(output),{recursive:true});
@@ -129,6 +130,7 @@ async function applyEdit(run,e,save,{fetcher,generate=editImage}={}){
       const signboard=signboardPresentation(plan.modules.find(m=>m.id===e.moduleId).type);
       await sharp(raw,{limitInputPixels:40000000}).resize(meta.width,meta.height,signboard?{fit:'cover',position:'centre'}:{fit:'contain',background:run.state.plan.style.palette[0]||'#ffffff'}).png().toFile(output);
       sources.push({id:c.assetId,file:output});
+      e.generatedImageCount=sources.length;persist(run,e,save);
     }
     commit(run,e,plan,sources,save,'applied');
   }catch(error){fail(run,e,error,save);}

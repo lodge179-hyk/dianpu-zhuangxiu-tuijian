@@ -97,7 +97,7 @@ async function handle(req, res) {
       }
     }
     if (req.method === 'GET' && pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'index.html'))); }
-    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js','/studio-credentials.js'].includes(pathname)){
+    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js','/studio-timing.js','/studio-credentials.js'].includes(pathname)){
       res.writeHead(200,{'Content-Type':pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       return res.end(fs.readFileSync(path.join(__dirname,pathname.slice(1))));
     }
@@ -106,7 +106,7 @@ async function handle(req, res) {
       for(const id of fs.readdirSync(root)){if(!/^[a-f0-9-]{36}$/.test(id))continue;try{const state=load(id);runs.push({id,createdAt:state.createdAt,name:state.plan?.shop.name||state.visualProfile?.studio?.options.shopName||'未完成方案',status:state.status});}catch{}}
       return json(res,200,runs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20));
     }
-    if (req.method === 'GET' && pathname === '/api/config') { credentials.ensure(req, res); return json(res, 200, { ...publicSettings(), ...limits, maxGenerationBatches: 10, studio:publicStudio() }); }
+    if (req.method === 'GET' && pathname === '/api/config') { credentials.ensure(req, res); return json(res, 200, { ...publicSettings(), ...limits, maxGenerationBatches: 10, studio:publicStudio(), timing:require('./generation-timing.cjs').timingProfile(root) }); }
     if (req.method === 'GET' && pathname === '/api/catalog') return json(res, 200, publicCatalog());
     if (req.method === 'GET' && pathname === '/api/navigation-library') return json(res, 200, publicNavigationLibrary());
     const libraryFile = pathname.match(/^\/navigation-assets\/([a-z0-9-]+)\.png$/);

@@ -7,6 +7,12 @@
  function rememberReading(){if(conversationId&&open&&!panel.hidden)readings.set(conversationId,{top:messages.scrollTop,following:nearLatest(),unread,content:conversationContent});}
  function latest(){messages.scrollTop=messages.scrollHeight;unread=false;updateLatest();rememberReading();}
  function fitConversation(){const height=Math.round(window.visualViewport?.height||innerHeight);panel.style.setProperty('--edit-viewport-height',height+'px');$('edit-conversation').dataset.compact=String(height<500);}
+ function updateTimes(){
+  if(!open)return;const follow=nearLatest(),top=messages.scrollTop;
+  for(const line of messages.querySelectorAll('[data-edit-time]')){const edit=current?.localEdits?.find(e=>e.id===line.dataset.editTime);line.textContent=window.studioTiming?.local(edit,config?.timing)||'';}
+  messages.scrollTop=follow?messages.scrollHeight:top;
+ }
+ setInterval(updateTimes,15000);
  const module=()=>current?.plan?.modules.find(m=>m.id===moduleId);
  const selectedAssets=()=>assetId?[assetId]:module()?.props.assetIds||[];
  const moduleNames={
@@ -105,6 +111,7 @@
     if(e.message)entry.append(el('p',e.message,'edit-assistant'));
     const status={planning:'正在理解你的调整…',generating:'正在修改，原结果暂时保留…',committing:'正在应用修改…',restoring:'正在恢复…',applied:'已应用',restored:'已恢复修改前的版本',clarify:'请补充说明',failed:'修改未完成',superseded:'已由后续要求替代',proposed:''}[e.status];
     if(status)entry.append(el('p',status,'edit-state'+(['planning','generating','committing'].includes(e.status)?' edit-pending':'')));
+    const estimate=window.studioTiming?.local(e,config?.timing);if(estimate){const line=el('p',estimate,'edit-estimate');line.dataset.editTime=e.id;line.setAttribute('aria-live','off');line.title='按待修改图片数和近期耗时估算，实际时间会随排队与画面复杂度变化。';entry.append(line);}
     if(e.error)entry.append(el('p',e.error,'edit-failure'));
     if(e.status==='proposed'||e.status==='failed'&&e.canContinue){
      const remaining=Math.max(0,e.quoteFen-e.reservedFen),label=e.status==='failed'?'继续这次修改':'应用修改';
@@ -117,6 +124,7 @@
    if(!history.length)list.append(el('p','回复会显示在这里，可以继续补充调整要求。','edit-history-empty'));
    list.scrollTop=reading.following?list.scrollHeight:reading.top;updateLatest();rememberReading();
   }
+  updateTimes();
   selection();
  }
  async function action(edit,action){

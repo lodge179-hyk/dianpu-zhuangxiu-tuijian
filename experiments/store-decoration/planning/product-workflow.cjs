@@ -123,11 +123,13 @@ function compile(run) {
 }
 async function generateRemaining(run, save, { fetcher, regenerate = false } = {}) {
   run.state.status = 'generating'; delete run.state.generationError;
+  run.state.generationKind='images';
   let activeBatch, phase = 'generation';
   try {
     for (const batch of run.state.batches) {
       if (batch.rows.flat().every(id => run.state.filledAssets.includes(id))) continue;
       activeBatch = batch.id; phase = 'generation';
+      run.state.generationActiveBatchId=batch.id;run.state.generationBatchStartedAt=new Date().toISOString();
       setStage(run, 'generating', `正在生成 ${batch.id}，完成后自动裁剪组装`, save);
       run.state.generationAttempts ||= {};
       let attempt = run.state.generationAttempts[batch.id] || 0;
@@ -168,7 +170,7 @@ async function recoverSavedBatch(run,save,{fetcher}={}){
  const attempt=run.state.generatedSheets?.[batch.id]||run.state.generationAttempts?.[batch.id];
  const source=path.join(run.folder,`${batch.id}-attempt-${attempt}-source.png`);
  if(!fs.existsSync(source))throw Error('尚未保存完整总图，无法仅恢复裁剪。');
- run.state.status='generating';setStage(run,'cropping','正在恢复已保存图片，不重新生图',save);
+ run.state.status='generating';run.state.generationKind='restore';setStage(run,'cropping','正在恢复已保存图片，不重新生图',save);
  try{
   const report=await require('./sheet-recovery.cjs').cropWithRecovery(fs.readFileSync(source),run.state.plan,batch,run.folder,{fetcher,onRecovery:()=>{run.state.cropRecoveryRequests=(run.state.cropRecoveryRequests||0)+1;save(run.folder,run.state);}});
   run.state.filledAssets=[...new Set([...run.state.filledAssets,...report.crops.map(c=>c.assetId)])];
@@ -181,6 +183,7 @@ async function recoverSavedBatch(run,save,{fetcher}={}){
  return run.state;
 }
 async function productWorkflow(run, images, save, { fetcher, generate = true } = {}) {
+  run.state.preparationStartedAt=new Date().toISOString();
   setStage(run, 'preparing', '正在处理商品列表截图', save);
   const prepared = await prepareInputs(images, run.folder); run.state.inputs = prepared.inputs;
   return continuePlanning(run, prepared, save, { fetcher, generate, reuse: false });
@@ -234,6 +237,7 @@ async function resumeResearch(run, save, { fetcher, generate = true } = {}) {
   const images = run.state.inputs.map(i => ({ name: i.name, data: 'data:image/jpeg;base64,' + fs.readFileSync(path.join(run.folder, i.file)).toString('base64') }));
   run.state.previousErrors = [...(run.state.previousErrors || []), { message: run.state.error, stage: run.state.workflow.stage, continuedAt: new Date().toISOString() }];
   run.state.status = 'planning'; delete run.state.error;
+  run.state.preparationStartedAt=new Date().toISOString();
   setStage(run, 'preparing', '正在检查已保存的阶段结果，从未完成步骤继续', save);
   const prepared = await prepareInputs(images, run.folder, { persist: false });
   return continuePlanning(run, prepared, save, { fetcher, generate, reuse: true });
