@@ -46,7 +46,7 @@ test('editing leaves desktop phone geometry fixed and restores mobile reading po
    measures.push({width,height,before,after:(await sample(page)).at(-1)});
    // A different selected object returns directly to that object, not through
    // an animated trip from the top or the former browsing position.
-   await page.locator('#edit-toggle').click();await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'08 多行公告',exact:true}).click();
+   await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'08 多行公告',exact:true}).click();
    await page.locator('#edit-close').click();const targetFrames=await sample(page);
    same(targetFrames[0],targetFrames,mobile?['pageY']:['x','y','width','height','scroll'],'new target settles before painting');
    const box=await page.frameLocator('#frame').locator('#copy').boundingBox();assert(box.y<height-65&&box.y+box.height>0,'newly selected text is visible: '+JSON.stringify({width,height,box}));

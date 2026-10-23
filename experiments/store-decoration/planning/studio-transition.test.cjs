@@ -36,7 +36,7 @@ test('generation and selection transitions keep the handset and destination stab
    await page.locator('#module-settings').scrollIntoViewIfNeeded();const directionY=await page.evaluate(()=>scrollY);
    await transition(page,'[data-flow-target="3"]','#preview-heading');const returned=await transition(page,'[data-flow-target="2"]','#direction-heading');
    await page.locator('[data-flow-target="3"]').click();await page.locator('#edit-toggle').click();assert.equal(await page.locator('#edit-instruction').inputValue(),'保留我的草稿');
-   await page.locator('#edit-module-picker > summary').click();await page.waitForFunction(()=>!document.querySelector('#edit-module-picker .disclosure-content').getAnimations().length);await page.screenshot({path:path.join(proof,'module-names-'+width+'.png')});
+   await page.waitForFunction(()=>!document.querySelector('#edit-module-picker .disclosure-content').getAnimations().length);await page.screenshot({path:path.join(proof,'module-names-'+width+'.png')});
    findings.push({width,framed,skeleton,generating,ready,names,selectionDrift:spread(selected,'y'),directionDrift:spread(direction,'pageY'),categoryDrift:spread(category,'y'),returnDrift:spread(returned,'pageY'),directionY,restoredY:returned.at(-1).pageY});await context.close();
   }
   fs.writeFileSync(path.join(proof,'measurements.json'),JSON.stringify(findings,null,2));console.log(JSON.stringify(findings.map(({width,framed,selectionDrift,directionDrift,returnDrift,directionY,restoredY})=>({width,framed,selectionDrift,directionDrift,returnDrift,directionY,restoredY}))));

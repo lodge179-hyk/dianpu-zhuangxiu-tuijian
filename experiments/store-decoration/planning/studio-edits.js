@@ -17,11 +17,10 @@
  function select(id,asset=null,{scroll=false,preserveView=false}={}){
   if(sending||current?.activeLocalEdit)return;
   const m=current?.plan?.modules.find(m=>m.id===id);if(!m||asset&&!m.props.assetIds.includes(asset))return;
-  const summary=$('edit-module-picker').querySelector('summary'),anchor=summary.getBoundingClientRect().top,fromPicker=$('edit-module-picker').contains(document.activeElement);
-  remember();moduleId=id;assetId=asset;draftKey=[current.id,id,asset||'all'].join(':');input.value=drafts.get(draftKey)||'';lastAttempt=null;renderKey='';
+  remember();moduleId=id;assetId=asset;draftKey=[current.id,id,asset||'all'].join(':');input.value=drafts.get(draftKey)||'';lastAttempt=null;
   if(!preserveView)selectedDuringEdit=true;
-  setDetailsOpen($('edit-module-picker'),false,false);notice('edit-error','');render();
-  if(!preserveView){window.scrollBy({top:summary.getBoundingClientRect().top-Math.max(0,anchor),behavior:'instant'});if(fromPicker)summary.focus({preventScroll:true});else $('edit-targets').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});}
+  // Selection is provisional: keep the list, its scroll position and focus in place.
+  notice('edit-error','');render();
   if(!preserveView)selection(true);
   if(scroll&&innerWidth>800)scrollPreviewTo(id,asset);
  }
@@ -58,13 +57,15 @@
    const info=el('span',undefined,'edit-option-info');info.append(el('span',name),el('small',item.props.assetIds.length?`${item.props.assetIds.length} 张图片`:'文字模块'));b.append(thumb,info);choices.append(b);
   }}
   for(const b of choices.children)b.setAttribute('aria-current',String(b.dataset.moduleId===moduleId));
-  const thumbs=$('edit-targets');thumbs.replaceChildren();
+  const thumbs=$('edit-targets'),targetsKey=JSON.stringify([m?.id,m?.props.assetIds,working]);
+  if(thumbs.dataset.key!==targetsKey){thumbs.dataset.key=targetsKey;thumbs.replaceChildren();
   if(m?.props.assetIds.length){
-   const all=button('整个模块',()=>select(m.id,null,{scroll:true}),'edit-target');all.setAttribute('aria-pressed',String(!assetId));all.disabled=working;thumbs.append(all);
+   const all=button('整个模块',()=>select(m.id,null,{scroll:true}),'edit-target');all.dataset.assetId='';all.disabled=working;thumbs.append(all);
    for(const [index,id]of m.props.assetIds.entries()){
-    const b=button(`第 ${index+1} 张`,()=>select(m.id,id,{scroll:true}),'edit-target');b.setAttribute('aria-label',`只调整第 ${index+1} 张`);b.setAttribute('aria-pressed',String(assetId===id));b.disabled=working;thumbs.append(b);
+    const b=button(`第 ${index+1} 张`,()=>select(m.id,id,{scroll:true}),'edit-target');b.setAttribute('aria-label',`只调整第 ${index+1} 张`);b.dataset.assetId=id;b.disabled=working;thumbs.append(b);
    }
-  }
+  }}
+  for(const b of thumbs.children)b.setAttribute('aria-pressed',String(b.dataset.assetId===(assetId||'')));
   const ready=m&&selectedAssets().every(id=>current.filledAssets.includes(id));
   input.disabled=working||!ready;$('edit-send').disabled=working||!ready||!input.value.trim();
   $('edit-context').textContent=!m?(innerWidth<=800?'从上方选择模块，再选择要修改的图片。':'点击右侧预览中的图片，或从上方选择模块。'):!ready?'选中的图片还未完成，完成后即可调整。':'';
@@ -73,7 +74,9 @@
    const ids=selectedAssets(),scope=assetId?`第 ${m.props.assetIds.indexOf(assetId)+1} 张`:'整个模块';
    $('edit-selection-title').textContent=moduleName(m)+' · '+scope;
    $('edit-scope-heading').hidden=!m.props.assetIds.length;
-   preview.classList.toggle('is-single',ids.length===1);
+   const columns=ids.length>4?3:Math.min(2,Math.max(1,ids.length));
+   preview.style.setProperty('--preview-columns',columns);
+   preview.style.setProperty('--preview-rows',Math.min(2,Math.max(1,Math.ceil(ids.length/columns))));
    for(const id of ids){
     const figure=el('figure'),number=m.props.assetIds.indexOf(id)+1;
     if(current.filledAssets.includes(id)){const img=el('img');img.src=imageUrl(id);img.alt=`${moduleName(m)}，第 ${number} 张`;figure.append(img);}else figure.append(el('span','图片尚未完成','edit-preview-waiting'));

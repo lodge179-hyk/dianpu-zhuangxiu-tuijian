@@ -48,7 +48,7 @@ test('local selection keeps object, scope, drafts and return position coherent o
    await page.setViewportSize({width:width>800?390:1024,height:844});
    assert.match(await page.locator('#edit-selection-title').innerText(),/第 2 张/);assert.equal(await page.locator('#edit-instruction').inputValue(),'只改第二张的草稿');
    await page.setViewportSize({width,height:844});
-   await page.locator('#edit-module-picker > summary').click();await page.getByRole('button',{name:'04 多行公告',exact:true}).click();
+   await page.getByRole('button',{name:'04 多行公告',exact:true}).click();
    assert.equal(await page.locator('#edit-selection-preview').innerText(),'原来的文字介绍');
    assert.match(await page.locator('#edit-scope-description').innerText(),/文字，不生成图片/);
    assert.equal(await page.locator('#edit-targets button').count(),0);
