@@ -18,6 +18,8 @@ function responseError(httpStatus,code){
 }
 function batchFailure(folder,state,batch){
   if(batch.rows.flat().every(id=>state.filledAssets?.includes(id)))return null;
+  const singleFailure=Object.values(state.singleImageRecovery?.[batch.id]?.failures||{}).find(f=>!state.filledAssets?.includes(f.assetId));
+  if(singleFailure)return {...singleFailure,batchId:batch.id};
   const attempt=state.generationAttempts?.[batch.id]||0,prefix=path.join(folder,batch.id+'-attempt-'+attempt);
   // A saved result always wins over an uncertain call record; recover it first.
   if(fs.existsSync(prefix+'-source.png')||fs.existsSync(prefix+'-image.json'))return null;

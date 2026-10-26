@@ -26,11 +26,11 @@ test('one rejected independent batch does not block later images and is never si
 test('a recoverable layout failure regenerates only that batch once and completes without a final error',async t=>{
  const f=await fixture(t,{cropFailures:1});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.equal(f.r.state.automaticImageRetries['part-2'],1);assert.equal(f.r.state.workflow.stage,'complete');assert.equal(f.r.state.generationError,undefined);assert.equal(f.r.state.filledAssets.length,3);assert(fs.existsSync(path.join(f.r.folder,'part-2-attempt-1-source.png')));
 });
-test('exhausted layout repair remains recoverable while unrelated batches finish',async t=>{
- const f=await fixture(t,{cropFailures:3});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationFailure.kind,'crop');f.allowCrop();await workflow.recoverSavedBatch(f.r,f.r.save,{fetcher:()=>{throw Error('no generation during saved recovery');}});assert.equal(f.r.state.filledAssets.length,3);assert.equal(f.r.state.generationError,undefined);assert.equal(f.calls.length,4);
+test('repeated layout failures automatically switch to whole single images without a confirmation',async t=>{
+ const f=await fixture(t,{cropFailures:3});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-2','part-3']);assert.equal(f.r.state.filledAssets.length,3);assert.equal(f.r.state.generationError,undefined);assert.equal(f.r.state.singleImageRecovery['part-2'].completed[0],'second');assert.equal(f.r.state.workflow.stage,'complete');const count=f.calls.length;await f.run();assert.equal(f.calls.length,count);
 });
 test('layout recovery can exceed the old cap but remains bounded to one automatic regeneration',async t=>{
- const f=await fixture(t,{cropFailures:3,reserve:490});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-3']);assert.deepEqual(f.r.state.filledAssets,['first','third']);assert.equal(f.r.state.generationFailure.kind,'crop');assert(f.r.state.imageBudget.reservedFen>500);assert.equal(f.r.state.automaticImageRetries['part-2'],1);
+ const f=await fixture(t,{cropFailures:3,reserve:490});await f.run();assert.deepEqual(f.calls,['part-1','part-2','part-2','part-2','part-3']);assert.equal(f.r.state.filledAssets.length,3);assert(f.r.state.imageBudget.reservedFen>500);assert.equal(f.r.state.automaticImageRetries['part-2'],1);assert.equal(f.r.state.singleImageRecovery['part-2'].attempts.second,1);
 });
 test('a saved layout failure can be regenerated independently beside a blocked copyright batch',async t=>{
  const f=await fixture(t,{policy:true}),failures=require('./image-failure.cjs');f.r.state.filledAssets=['first'];f.r.state.generationAttempts={'part-2':1,'part-3':1};

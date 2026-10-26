@@ -16,7 +16,9 @@ function locateAssets(value,sheet,ids){
   const rects=hasBoxes?item.boxes.map(b=>{
    const v=[b.left,b.top,b.right,b.bottom];
    if(v.some(n=>typeof n!=='number'||!Number.isFinite(n)||n<0)||b.right>size.width||b.bottom>size.height||b.right<=b.left||b.bottom<=b.top)throw Error('视觉定位坐标无效，未裁剪。');
-   const left=Math.floor(b.left*sheet.width/size.width),top=Math.floor(b.top*sheet.height/size.height),right=Math.ceil(b.right*sheet.width/size.width),bottom=Math.ceil(b.bottom*sheet.height/size.height);
+   // Shared coordinates must map to the same pixel edge. Opposite floor/ceil
+   // rounding creates a false one-pixel overlap between adjacent regions.
+   const left=Math.round(b.left*sheet.width/size.width),top=Math.round(b.top*sheet.height/size.height),right=Math.round(b.right*sheet.width/size.width),bottom=Math.round(b.bottom*sheet.height/size.height);
    if(Math.min(right-left,bottom-top)<24)throw Error('视觉定位区域过小，未裁剪。');
    return {left,top,width:right-left,height:bottom-top};
   }):item.regionIds.map(id=>{if(!hints.has(id))throw Error('恢复引用了不存在的辅助区域。');return hints.get(id).rect;});

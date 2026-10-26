@@ -2,6 +2,11 @@ const test=require('node:test'),assert=require('node:assert/strict'),sharp=requi
 const {inspectSheet}=require('./sheet-recovery.cjs');
 const {outlinedRegions}=require('./sheet-boundaries.cjs');
 const {locateAssets}=require('./sheet-localization.cjs');
+test('adjacent normalized edges share one pixel boundary, but real overlaps remain blocked',()=>{
+ const sheet={width:1584,height:2624,regions:[]},value={complete:true,assets:[{assetId:'a',boxes:[{left:46,top:316,right:670,bottom:972}]},{assetId:'b',boxes:[{left:670,top:630,right:953,bottom:730}]}]};
+ const result=locateAssets(value,sheet,['a','b']);assert.equal(result.regions[0].rect.left+result.regions[0].rect.width,result.regions[1].rect.left);
+ value.assets[1].boxes[0].left=660;assert.throws(()=>locateAssets(value,sheet,['a','b']),/重叠/);
+});
 test('a response cannot select internal candidates that were not shown to the model',()=>{
  const {mappingResponse}=require('./sheet-recovery-response.cjs'),value={complete:true,assets:[{assetId:'a',regionIds:[1]}]};
  assert.deepEqual(mappingResponse(value,['a'],{regionIds:[1]}),value);

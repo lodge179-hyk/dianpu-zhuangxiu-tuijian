@@ -153,7 +153,12 @@ async function generateRemaining(run, save, { fetcher, regenerate = false, ackno
   const previous=failures.batchFailure(run.folder,state,batch);
   if(previous&&(previous.retry==='blocked'||previous.retry==='confirm'&&!acknowledgeUncertain)){remember({batchId:batch.id,kind:'generation',message:previous.message,category:previous.category});continue;}
   if(batch.referenceBatchId&&!fs.existsSync(path.join(run.folder,batch.referenceBatchId+'-source.png'))){remember({batchId:batch.id,kind:'dependency',message:'前置参考图片尚未完成，本部分暂时保留，其他独立图片继续。'});continue;}
-  issues.delete(batch.id);state.generationIssues=[...issues.values()];state.generationDeferredBatches=[...issues.keys()];
+  const savedIssue=issues.get(batch.id);issues.delete(batch.id);state.generationIssues=[...issues.values()];state.generationDeferredBatches=[...issues.keys()];
+  if(state.singleImageRecovery?.[batch.id]||state.plan.studio?.version>=3&&(state.automaticImageRetries[batch.id]||0)>=1&&savedIssue?.kind==='crop'){
+   try{state.cropReports={...state.cropReports,[batch.id]:await require('./single-image-recovery.cjs').recoverSingles(run,batch,save,{fetcher,acknowledgeUncertain,retryDelayMs,onStatus:label=>setStage(run,'generating',label,save)})};assembleSaved(run);save(run.folder,state);}
+   catch(error){const info=error.imageFailure;remember({batchId:batch.id,kind:error.phase||(info?'generation':'assembly'),message:redact(error.message).slice(0,600),...(info?{category:info.category}:{})});if(info?.category!=='policy'){stopAt=batch.id;break;}}
+   continue;
+  }
   let forceNew=regenerate&&(!priorFailure||priorFailure===batch.id),downloadRetry=0;
   while(true){
    let phase='generation',attempt=state.generationAttempts[batch.id]||0;
@@ -179,6 +184,11 @@ async function generateRemaining(run, save, { fetcher, regenerate = false, ackno
     let retry=(layoutFailure||info?.retry==='later')&&(state.automaticImageRetries[batch.id]||0)<1;
     if(retry){try{const settings=JSON.parse(fs.readFileSync(path.join(run.folder,`${batch.id}-attempt-${attempt}-settings.json`),'utf8'));require('./image-budget.cjs').allocateRequest(run.folder,state.plan,batch,settings.inputImageCount??10,remaining(batch.id));}catch{retry=false;}}
     if(retry){state.automaticImageRetries[batch.id]=(state.automaticImageRetries[batch.id]||0)+1;forceNew=true;setStage(run,'generating',kind==='crop'?'正在自动重新制作这部分图片':'图片服务暂时繁忙，正在自动重试一次',save);if(kind!=='crop')await new Promise(resolve=>setTimeout(resolve,retryDelayMs));continue;}
+    if(layoutFailure&&state.plan.studio?.version>=3){
+     try{phase='generation';state.cropReports={...state.cropReports,[batch.id]:await require('./single-image-recovery.cjs').recoverSingles(run,batch,save,{fetcher,acknowledgeUncertain,retryDelayMs,onStatus:label=>setStage(run,'generating',label,save)})};phase='assembly';assembleSaved(run);save(run.folder,state);}
+     catch(fallback){const detail=fallback.imageFailure;remember({batchId:batch.id,kind:fallback.phase||phase,message:redact(fallback.message).slice(0,600),...(detail?{category:detail.category}:{})});if(detail?.category!=='policy')stopAt=batch.id;}
+     break;
+    }
     const retryNote=info?.retry==='later'&&state.automaticImageRetries[batch.id]?' 已自动重试一次，暂未恢复。':'';
     remember({batchId:batch.id,kind,message:redact(error.message+retryNote).slice(0,600),...(info?{category:info.category}:{})});
     if(!['crop','download'].includes(kind)&&info?.category!=='policy')stopAt=batch.id;
