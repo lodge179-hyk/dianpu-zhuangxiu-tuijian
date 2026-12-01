@@ -23,7 +23,7 @@ test('scope changes keep editor geometry and selection keeps the module browser 
    // The latest history may select a module on entry. Opening is the user's choice.
    if(await page.locator('#edit-module-picker').getAttribute('data-expanded')!=='true')await page.locator('#edit-module-picker > summary').click();
    await page.waitForFunction(()=>!document.querySelector('#edit-module-picker .disclosure-content').getAnimations().length);
-   await page.getByRole('button',{name:'05 五列分类导航',exact:true}).click();
+   await page.getByRole('button',{name:'05 五列分类',exact:true}).click();
    const snapshot=()=>page.evaluate(()=>{
     const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y+scrollY,width:r.width,height:r.height};};
     return {selection:rect('#edit-selection'),preview:rect('#edit-selection-preview'),targets:rect('#edit-targets'),input:rect('#edit-instruction'),list:rect('#edit-module-options'),pageY:scrollY,listScroll:document.querySelector('#edit-module-options').scrollTop};
@@ -44,11 +44,11 @@ test('scope changes keep editor geometry and selection keeps the module browser 
    await page.getByRole('button',{name:'只调整第 1 张',exact:true}).click();assert.equal(await page.locator('#edit-instruction').inputValue(),'第一张的草稿');
    assert.equal(await page.locator('#edit-targets button:focus').getAttribute('aria-pressed'),'true');
    await page.screenshot({path:path.join(proof,'single-'+width+'.png'),fullPage:true});
-   for(const name of ['03 单图海报','04 多行公告','02 小图轮播','05 五列分类导航']){
+   for(const name of ['03 单图海报','04 多行公告','02 横幅切换','05 五列分类']){
     await page.getByRole('button',{name,exact:true}).click();stable(baseline,await snapshot(),name);
     assert.equal(await page.locator('#edit-module-picker').getAttribute('data-expanded'),'true');
    }
-   const listBefore=await snapshot();await page.getByRole('button',{name:'05 五列分类导航',exact:true}).click();const listAfter=await snapshot();assert.equal(listAfter.listScroll,listBefore.listScroll);
+   const listBefore=await snapshot();await page.getByRole('button',{name:'05 五列分类',exact:true}).click();const listAfter=await snapshot();assert.equal(listAfter.listScroll,listBefore.listScroll);
    // Collapsing is still available and reversible, only by explicit request.
    await page.locator('#edit-module-picker > summary').click();await page.waitForFunction(()=>!document.querySelector('#edit-module-picker').open);
    await page.getByRole('button',{name:'只调整第 1 张',exact:true}).click();assert.equal(await page.locator('#edit-module-picker').getAttribute('data-expanded'),'false');

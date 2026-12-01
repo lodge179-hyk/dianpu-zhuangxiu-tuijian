@@ -29,7 +29,7 @@ test('editing leaves desktop phone geometry fixed and restores mobile reading po
    await page.goto(address+'/?run='+id);await page.waitForFunction(()=>document.querySelector('#preview-stage').offsetHeight>document.querySelector('#preview-canvas').clientHeight+100);
    // Keep a previous selection, then browse elsewhere. Reopening the editor
    // must not mistake the remembered object for a new navigation request.
-   await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();await page.getByRole('button',{name:'只调整第 2 张',exact:true}).click();await page.locator('#edit-close').click();
+   await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 横幅切换',exact:true}).click();await page.getByRole('button',{name:'只调整第 2 张',exact:true}).click();await page.locator('#edit-close').click();
    await page.locator('#preview-canvas').evaluate(n=>n.scrollTo({top:310,behavior:'instant'}));
    await page.locator('#edit-toggle').scrollIntoViewIfNeeded();const before=(await sample(page)).at(-1);
    for(let pass=0;pass<2;pass++){

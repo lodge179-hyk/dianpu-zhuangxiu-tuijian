@@ -97,7 +97,7 @@ async function handle(req, res) {
       }
     }
     if (req.method === 'GET' && pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'index.html'))); }
-    if(req.method==='GET' && ['/studio.css','/studio.js','/studio-edits.js','/studio-timing.js','/studio-credentials.js'].includes(pathname)){
+    if(req.method==='GET' && ['/studio.css','/studio-copy.js','/studio.js','/studio-edits.js','/studio-timing.js','/studio-credentials.js'].includes(pathname)){
       res.writeHead(200,{'Content-Type':pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       return res.end(fs.readFileSync(path.join(__dirname,pathname.slice(1))));
     }

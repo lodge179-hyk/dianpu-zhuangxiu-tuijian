@@ -4,10 +4,10 @@
  const editing={},revealed={};
  function configNotice(){
   const needed=!config.configured,node=$('config-notice');
-  notice('config-notice',needed?'生成前，请先连接你自己的密钥。':'');
+  notice('config-notice',needed?'生成前，请先连接两项服务':'');
   node.classList.toggle('key-needed',needed);node.setAttribute('role',needed?'button':'status');node.tabIndex=needed?0:-1;
  }
- function message(id,text,error=false){const node=$(`key-status-${id}`);node.textContent=text;node.classList.toggle('key-error',error);}
+ function message(id,text,error=false){const node=$(`key-status-${id}`);node.textContent=window.studioCopy.message(text);node.classList.toggle('key-error',error);}
  function paintProvider(id){
   const exists=!!saved[id]?.configured,input=$(`key-${id}`),stored=exists&&!editing[id];
   input.readOnly=stored;input.dataset.saved=String(stored);
@@ -16,10 +16,10 @@
   input.placeholder=exists?'粘贴新的 API Key':'粘贴你的 API Key';
   $(`key-clear-${id}`).hidden=!exists;$(`key-change-${id}`).hidden=!exists;
   $(`key-change-${id}`).textContent=editing[id]?'取消更换':'更换密钥';
-  $(`key-check-${id}`).textContent=stored?'重新检测':'检测并保存';
+  $(`key-check-${id}`).textContent=stored?'检查连接':'连接保存';
   $(`key-reveal-${id}`).textContent=revealed[id]?'隐藏':'显示';
   $(`key-reveal-${id}`).setAttribute('aria-pressed',String(!!revealed[id]));
-  message(id,stored?'已连接 · 已自动保存':editing[id]?'新密钥检测成功后替换，原密钥仍可用。':input.value.trim()?'检测成功后自动保存':'尚未连接');
+  message(id,stored?'已连接 · 已保存':editing[id]?'新密钥连接成功前，仍保留原密钥':input.value.trim()?'连接成功后自动保存':'未连接');
  }
  function applyState(state){
   saved=state;ids.forEach(paintProvider);
@@ -32,13 +32,13 @@
  function setBusy(value){checking=value;for(const n of dialog.querySelectorAll('input,button:not(#credentials-close)'))n.disabled=value;dialog.setAttribute('aria-busy',String(value));}
  trigger.onclick=async()=>{
   dialog.showModal();setBusy(true);
-  try{await refresh();}catch{message('bailian','无法读取连接状态，请检查服务是否启动。',true);}finally{setBusy(false);}
+  try{await refresh();}catch{message('bailian','无法读取连接状态，请检查程序',true);}finally{setBusy(false);}
  };
  $('credentials-close').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{for(const id of ids){delete revealed[id];paintProvider(id);}});
  for(const id of ids){
   const input=$(`key-${id}`);
-  input.oninput=()=>{message(id,editing[id]?'新密钥检测成功后替换，原密钥仍可用。':'检测成功后自动保存');};
+  input.oninput=()=>{message(id,editing[id]?'新密钥连接成功前，仍保留原密钥':'连接成功后自动保存');};
   $(`key-change-${id}`).onclick=()=>{
    editing[id]=!editing[id];delete revealed[id];input.value='';paintProvider(id);if(editing[id])input.focus();
   };
@@ -54,12 +54,12 @@
    e.preventDefault();if(checking)return;
    // Never send the masked saved display as a credential.
    const key=input.readOnly?'':input.value.trim();
-   if(!key&&!input.readOnly){message(id,'请先粘贴你的 API Key。',true);input.focus();return;}
-   setBusy(true);message(id,'正在检测连接…');
+   if(!key&&!input.readOnly){message(id,'请先粘贴 API Key',true);input.focus();return;}
+   setBusy(true);message(id,'正在连接');
    try{
     const state=await api('/api/credentials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:id,key})});
     editing[id]=false;delete revealed[id];applyState(state);
-   }catch(error){message(id,error.message+(saved[id]?.configured?' 原已保存密钥仍保留。':''),true);}
+   }catch(error){message(id,error.message+(saved[id]?.configured?' 原密钥已保留':''),true);}
    finally{setBusy(false);}
   };
   $(`key-clear-${id}`).onclick=async()=>{

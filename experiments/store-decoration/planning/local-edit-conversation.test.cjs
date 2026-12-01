@@ -19,7 +19,7 @@ test('local conversations stay bounded, keep the composer nearby and respect rea
    await page.route('**/api/runs/'+id,r=>r.fulfill({json:state}));
    // Only the HTTP UI response is simulated. No model route or provider runs.
    await page.route('**/api/runs/'+id+'/edits',r=>{const body=r.request().postDataJSON();state={...state,localEdits:[...state.localEdits,{...reply(100+sent++),instruction:body.instruction,assetIds:body.assetIds,moduleId:body.moduleId}]};return r.fulfill({json:state});});
-   await page.goto(address+'/?run='+id);await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();
+   await page.goto(address+'/?run='+id);await page.locator('#edit-toggle').click();await page.getByRole('button',{name:'02 横幅切换',exact:true}).click();
    const metrics=()=>page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y+scrollY,width:r.width,height:r.height};};const list=document.querySelector('#edit-messages');return {chat:rect('#edit-conversation'),input:rect('#edit-instruction'),send:rect('#edit-send'),pageHeight:document.documentElement.scrollHeight,pageY:scrollY,readerHeight:list.clientHeight,top:list.scrollTop,end:list.scrollHeight-list.clientHeight-list.scrollTop};});
    const base=await metrics();
    const publish=async edits=>{state={...state,localEdits:edits};await page.evaluate(id=>refresh(id),id);};
@@ -31,15 +31,15 @@ test('local conversations stay bounded, keep the composer nearby and respect rea
    await page.locator('#edit-messages').evaluate(n=>{n.scrollTop=240;});await page.waitForFunction(()=>!document.querySelector('#edit-latest').hidden);
    const reading=await metrics();await publish([...state.localEdits,reply(37)]);const updated=await metrics();stable(reading,updated,'reply while reading');
    assert(Math.abs(updated.top-reading.top)<1.1,'new reply preserves reading position');assert.equal(updated.pageY,reading.pageY,'new reply does not scroll the page');
-   assert.match(await page.locator('#edit-latest').innerText(),/有新回复/);assert.equal(await page.locator('#edit-instruction').inputValue(),'下一条草稿');
+   assert.match(await page.locator('#edit-latest').innerText(),/查看回复/);assert.equal(await page.locator('#edit-instruction').inputValue(),'下一条草稿');
    await page.locator('#edit-latest').click();assert((await metrics()).end<2);assert.equal(await page.locator('#edit-latest').isVisible(),false);
    // Sending another request needs no trip to the end of the document.
    await page.locator('#edit-instruction').fill('请用米白色');await page.locator('#edit-instruction').press('Enter');await page.waitForFunction(()=>document.querySelector('#edit-instruction').value==='');
    assert.equal(sent,1);stable(base,await metrics(),'send and reply');assert((await metrics()).end<2);
    // Per-module reading position survives comparison and returning to this conversation.
    await page.locator('#edit-messages').evaluate(n=>{n.scrollTop=320;});await page.waitForFunction(()=>!document.querySelector('#edit-latest').hidden);const saved=(await metrics()).top;
-   await page.getByRole('button',{name:'04 多行公告',exact:true}).click();await publish([...state.localEdits,reply(39)]);await page.getByRole('button',{name:'02 小图轮播',exact:true}).click();assert(Math.abs((await metrics()).top-saved)<1.1);assert.match(await page.locator('#edit-latest').innerText(),/有新回复/);
-   await page.locator('#edit-close').click();await page.locator('#edit-toggle').click();assert(Math.abs((await metrics()).top-saved)<1.1,'reopening keeps the reading position');assert.match(await page.locator('#edit-latest').innerText(),/有新回复/);
+   await page.getByRole('button',{name:'04 多行公告',exact:true}).click();await publish([...state.localEdits,reply(39)]);await page.getByRole('button',{name:'02 横幅切换',exact:true}).click();assert(Math.abs((await metrics()).top-saved)<1.1);assert.match(await page.locator('#edit-latest').innerText(),/查看回复/);
+   await page.locator('#edit-close').click();await page.locator('#edit-toggle').click();assert(Math.abs((await metrics()).top-saved)<1.1,'reopening keeps the reading position');assert.match(await page.locator('#edit-latest').innerText(),/查看回复/);
    await page.locator('#edit-latest').click();await page.locator('#edit-instruction').fill('保留输入位置');
    const visible=await page.locator('#edit-conversation').evaluate(n=>{const r=n.getBoundingClientRect(),input=document.querySelector('#edit-instruction').getBoundingClientRect(),send=document.querySelector('#edit-send').getBoundingClientRect();return {height:r.height,inputTop:input.top,sendBottom:send.bottom};});
    assert(visible.height<=height-20,'conversation fits available viewport');
@@ -54,7 +54,7 @@ test('local conversations stay bounded, keep the composer nearby and respect rea
    }
    // Exercise the actual visual viewport resize path used when the keyboard reduces space.
    if(width<=800){await page.setViewportSize({width,height:340});await page.waitForFunction(()=>document.querySelector('#edit-conversation').dataset.compact==='true');await page.locator('#edit-instruction').fill('键盘展开时继续输入');const compact=await metrics();assert(compact.chat.height<=320);assert(compact.readerHeight>=35,'keep a readable reply area with the keyboard');assert.equal(await page.locator('#edit-instruction').inputValue(),'键盘展开时继续输入');const sendBox=await page.locator('#edit-send').boundingBox();assert(sendBox.y>=0&&sendBox.y+sendBox.height<=340,'send stays above the reduced viewport edge');await page.setViewportSize({width,height});}
-   await page.locator('#edit-instruction').fill('继续说明你希望怎样调整');await page.screenshot({path:path.join(proof,'conversation-'+width+'.png')});
+   await page.locator('#edit-instruction').fill('继续说明你修改要求');await page.screenshot({path:path.join(proof,'conversation-'+width+'.png')});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);findings.push({width,height,pageGrowth:long.pageHeight-base.pageHeight,composerDrift:updated.input.y-reading.input.y,readingDrift:updated.top-reading.top,readerHeight:long.readerHeight});await context.close();
   }
   fs.writeFileSync(path.join(proof,'measurements.json'),JSON.stringify(findings,null,2));console.log(JSON.stringify(findings));assert.deepEqual(errors,[]);assert.equal(blockedWrites,0);

@@ -24,18 +24,18 @@ test('guided creation, saved works and mobile layouts retain inputs and never ge
   await page.goto(address);await page.waitForFunction(()=>document.querySelectorAll('[name=module]').length===6);
   await step(1);assert.equal(await page.locator('#flow-direction').isVisible(),false);assert.equal(await page.locator('.brand-caption,#page-outline').count(),0);
   assert.equal(await page.locator('#recent-runs .disclosure-chevron').count(),0);assert(await page.locator('.header-actions #recent-runs').isVisible());
-  await page.locator('#images-next').click();assert.match(await page.locator('#upload-errors').innerText(),/上传至少一张/);await step(1);
+  await page.locator('#images-next').click();assert.match(await page.locator('#upload-errors').innerText(),/添加至少一张/);await step(1);
   await page.locator('#screenshot').setInputFiles({name:'商品.png',mimeType:'image/png',buffer:photo});await page.waitForFunction(()=>document.querySelectorAll('.input-item').length===1);
   assert.equal(await page.locator('#upload-errors').isVisible(),false);await page.screenshot({path:path.join(proof,'desktop-images.png'),fullPage:true});
-  await page.locator('#images-next').click();await step(2);assert.equal(await page.locator('#category-value').innerText(),'通用设计');assert.match(await page.locator('#category-hint').innerText(),/可直接使用/);
+  await page.locator('#images-next').click();await step(2);assert.equal(await page.locator('#category-value').innerText(),'通用设计');assert.match(await page.locator('#category-hint').innerText(),/通用设计/);
   assert.equal(await page.locator('#shop-name').isVisible(),true,'key preferences are visible even when the default category is kept');
-  assert(await page.locator('#creation-summary').isVisible());assert.match(await page.locator('#product-presentation-hint').innerText(),/创意示意/);
+  assert(await page.locator('#creation-summary').isVisible());assert.match(await page.locator('#product-presentation-hint').innerText(),/外观可能改变/);
   assert.equal(await page.locator('.style-palette').count(),4);assert.equal(await page.locator('.style-palette i').count(),9);
-  await page.getByRole('radio',{name:'AI 推荐',exact:true}).focus();await page.keyboard.press('ArrowRight');
-  assert(await page.locator('[name=style][value=clean]').isChecked());assert.match(await page.locator('#creation-summary').innerText(),/清爽品牌/);
+  await page.getByRole('radio',{name:'自动搭配',exact:true}).focus();await page.keyboard.press('ArrowRight');
+  assert(await page.locator('[name=style][value=clean]').isChecked());assert.match(await page.locator('#creation-summary').innerText(),/清爽简约/);
   await page.locator('#category-trigger').click();await page.getByRole('option',{name:'珠宝饰品',exact:true}).click();
   await page.locator('#shop-name').waitFor({state:'visible'});assert.equal(await page.locator('#design-preferences').getAttribute('data-expanded'),'true','choosing a category reveals preferences');await page.locator('[name=style][value=soft-gold]').check();await page.locator('#shop-name').fill('测试店铺');await page.locator('#preserve-products').check();
-  assert.match(await page.locator('#product-presentation-hint').innerText(),/保留外观/);assert.match(await page.locator('#creation-summary').innerText(),/珠宝饰品 · 淡雅黑金 · 保留原商品/);
+  assert.match(await page.locator('#product-presentation-hint').innerText(),/保留商品外观/);assert.match(await page.locator('#creation-summary').innerText(),/珠宝饰品 · 米白浅金 · 保持外观/);
   await page.locator('#design-preferences > summary').click();await page.locator('#shop-name').waitFor({state:'hidden'});
   await page.locator('#category-trigger').focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await page.locator('#shop-name').waitFor({state:'visible'});assert.equal(await page.locator('#shop-name').inputValue(),'测试店铺');assert(await page.locator('[name=style][value=soft-gold]').isChecked(),'reselecting the category retains the chosen style');assert(await page.locator('#preserve-products').isChecked());
   await page.locator('#module-settings > summary').click();await page.locator('[name=module][value=navigation]').check();
@@ -65,7 +65,7 @@ test('guided creation, saved works and mobile layouts retain inputs and never ge
   const stopped={...ready,filledAssets:[],generationFailure:{batchId:'batch-a',kind:'crop'},generationError:'离线裁剪中断',workflow:{stage:'generation-failed'}};let recovered=false;
   await page.route('**/api/runs/'+id,r=>r.fulfill({json:recovered?ready:stopped}));
   await page.route('**/api/runs/'+id+'/recover-images',r=>{recovered=true;return r.fulfill({status:202,json:{...stopped,status:'generating',workflow:{stage:'cropping'}}});});
-  await page.reload();await page.getByRole('button',{name:'恢复已有图片',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#progress').dataset.running==='true');assert(await page.locator('#progress').isVisible());await page.waitForFunction(()=>document.querySelector('#result-badge').textContent==='已完成');assert.equal(await page.locator('#progress').isVisible(),false);
+  await page.reload();await page.getByRole('button',{name:'恢复排版',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#progress').dataset.running==='true');assert(await page.locator('#progress').isVisible());await page.waitForFunction(()=>document.querySelector('#result-badge').textContent==='已完成');assert.equal(await page.locator('#progress').isVisible(),false);
   // Real mobile viewport + touch input, not only a narrow desktop window.
   const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1}),phone=await mobile.newPage();phone.setDefaultTimeout(10000);phone.on('pageerror',e=>errors.push(e.message));
   let mobileWrites=0;await phone.route('**/*',r=>{if(r.request().method()!=='GET'){mobileWrites++;return r.abort();}return r.request().url().startsWith(address+'/')?r.continue():r.abort();});
@@ -93,7 +93,7 @@ test('guided creation, saved works and mobile layouts retain inputs and never ge
   await phone.locator('#recent-runs').tap();await phone.locator('#recent-options').waitFor({state:'visible'});await overflow(phone);await phone.locator('#recent-runs').tap();
   await phone.locator('#new-project').tap();await phone.waitForFunction(()=>document.querySelector('body').dataset.flowStep==='1');assert.equal(await phone.evaluate(()=>scrollY),0,'new work starts at the top rather than an old reading position');assert.equal(await phone.locator('.result-panel').isVisible(),false);await overflow(phone);await phone.screenshot({path:path.join(proof,'mobile-images.png'),fullPage:true});
   await phone.locator('#screenshot').setInputFiles({name:'手机商品.png',mimeType:'image/png',buffer:photo});await phone.waitForFunction(()=>document.querySelectorAll('.input-item').length===1);await phone.locator('#images-next').tap();assert(await phone.locator('#shop-name').isVisible());await phone.locator('#category-trigger').tap();await phone.getByRole('option',{name:'珠宝饰品',exact:true}).tap();await phone.locator('#shop-name').waitFor({state:'visible'});assert.equal(await phone.locator('#design-preferences').getAttribute('data-expanded'),'true','touch category selection reveals preferences');await phone.locator('#shop-name').fill('手机店铺');await phone.waitForFunction(()=>document.querySelector('#design-preferences > .disclosure-content').getAnimations().length===0);
-  await phone.locator('.style-option').filter({has:phone.locator('[value=soft-gold]')}).tap();assert(await phone.locator('[name=style][value=soft-gold]').isChecked());await phone.locator('#preserve-products').check();assert.match(await phone.locator('#creation-summary').innerText(),/淡雅黑金 · 保留原商品/);
+  await phone.locator('.style-option').filter({has:phone.locator('[value=soft-gold]')}).tap();assert(await phone.locator('[name=style][value=soft-gold]').isChecked());await phone.locator('#preserve-products').check();assert.match(await phone.locator('#creation-summary').innerText(),/米白浅金 · 保持外观/);
   for(const width of [320,390,768,1024]){await phone.setViewportSize({width,height:844});await overflow(phone);const cards=await phone.locator('.style-option').evaluateAll(ns=>ns.map(n=>({width:n.clientWidth,scroll:n.scrollWidth})));assert(cards.every(n=>n.scroll<=n.width),'style card text stays within each card');}
   await phone.setViewportSize({width:390,height:844});await phone.screenshot({path:path.join(proof,'mobile-direction.png'),fullPage:true});
   assert.equal(mobileWrites,0);assert.deepEqual(errors,[]);
